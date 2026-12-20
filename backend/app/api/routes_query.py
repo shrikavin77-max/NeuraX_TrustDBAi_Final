@@ -150,6 +150,7 @@ class QueryResponse(SemanticResult):
     verification_latency_ms: float
     claims: List[Dict[str, Any]] = Field(default_factory=list)
     integrity_lints: List[str] = Field(default_factory=list)
+    aggregate: Optional[dict] = None
     evidence_dna: Optional[dict] = None
     receipt_hash: Optional[str] = None
     receipt_timestamp: Optional[str] = None
@@ -500,6 +501,7 @@ async def process_question(req: QueryRequest):
             security=SecurityDetails(),
             trust_pipeline=stages(trust_pipeline, contract, audit), **semantic_fields(contract, audit, challenge),
             verification_latency_ms=verification_obj.verification_latency_ms,
+            aggregate=exec_res.get("aggregate"),
             claims=claim_receipts,
             integrity_lints=integrity_lints,
             receipt_hash=receipt_hash,

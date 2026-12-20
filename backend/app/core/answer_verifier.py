@@ -52,7 +52,10 @@ class AnswerVerifier:
                 "hallucination_risk_pct": risk_score,
                 "hallucination_risk_level": risk_level,
                 "status": status,
-                "reason": empty_reason,
+                "reason": empty_reason + (
+                    " The zero-row rule assigns 96/100 when the answer reports no matches. "
+                    "It reserves four points because there are no returned values to cross-check. "
+                    "This is a fixed heuristic, not a probability." if is_valid_empty else ""),
                 "evidence": ["Database returned 0 rows (Empty Set)"],
                 "verification_latency_ms": exec_time,
                 "claims_breakdown": [
@@ -1090,6 +1093,12 @@ class AnswerVerifier:
         if is_grounded:
             reason = "Answer is fully supported by the database results."
             final_score = max(90, min(100, raw_weighted))
+            if final_score < 100:
+                factors = (("numeric consistency", num_score), ("entity consistency", ent_score),
+                           ("claim grounding", claim_score), ("aggregate consistency", agg_score),
+                           ("intent alignment", align_score))
+                reason += " Weighted checks below 100: " + ", ".join(
+                    f"{name} {value}/100" for name, value in factors if value < 100) + "."
         else:
             reason = " ".join(reasons)
             # Deterministic gating based on failure severity:

@@ -245,6 +245,7 @@ def issue(response, schema, outcome, answer_origin):
             status="EXECUTED" if executed else "SKIPPED",
             sql=sql,
             columns=r["columns"],
+            **({"aggregate": r["aggregate"]} if r.get("aggregate") else {}),
             column_lineage=origins,
             projected_keys=projected_keys(tables, origins, rows),
             rows=rows,

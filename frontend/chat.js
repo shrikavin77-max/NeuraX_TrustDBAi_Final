@@ -23,7 +23,18 @@ function Chat({
     speaker = useSpeaker()
   const t = archive.thread
   const first = !t && !loading
-  const prompts = CURATED_PROMPTS[db] || schema?.tables.map((table) => 'Show all ' + table.name) || []
+  const tables = schema?.database_id === db ? schema.tables : []
+  const available = new Set(tables.filter(t=>t.row_count>0).map(t=>t.name))
+  const sources = {
+    college_records: ['sections','students departments','students attendance','faculty'],
+    ecommerce_store: ['customers','products','orders','customers'],
+    healthcare: ['doctors','doctors','doctors','patients','billings'],
+    hospital_records: ['patients','doctors','patients','billing','treatments'],
+    banking_finance: ['branches','accounts','transactions','loans','loans'],
+  }
+  const prompts = CURATED_PROMPTS[db]?.filter((_,i)=>
+    sources[db]?.[i]?.split(' ').every(name=>available.has(name))
+  ) || tables.filter(t=>available.has(t.name)).map(t=>'Show all '+t.name)
   const demos = DEMO_SCENARIOS_BY_DB[db] || []
   const expanded = !sqlMode && expandFollowup(text, t, db, schema)
   const run = () => send(text, { expanded: expanded || null, sqlMode })
@@ -243,7 +254,7 @@ function Chat({
             'div',
             { className: 'source' },
             glyph('database', 15),
-            dbName,
+            'Recommended Questions · '+dbName,
             schema && ' · ' + schema.tables.length + ' tables',
           ),
           h(

@@ -365,7 +365,9 @@ class DatabaseManager:
         Executes a validated read-only SQL query and returns rows, columns, and timing metrics.
         """
         start_time = time.perf_counter()
+        registered = self.databases.get(db_id)
         engine = self.get_engine(db_id)
+        aggregate = None
 
         try:
             with engine.connect() as conn:
@@ -375,12 +377,15 @@ class DatabaseManager:
                     sql_query, tables=tables, dialect="postgres" if dialect == "postgresql" else dialect)
                 if not valid:
                     raise QueryValidationError(error)
+                explain = re.search(r"(?i)\b(count|avg|sum)\s*\(", sql_query)
                 if dialect == "sqlite":
                     from app.core.query_validator import UNSAFE
                     raw = conn.connection.driver_connection
                     deadline = start_time + settings.query_timeout_seconds
 
                     def authorize(action, arg, function, database, source):
+                        if action == sqlite3.SQLITE_TRANSACTION and arg == "ROLLBACK":
+                            return sqlite3.SQLITE_OK
                         if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
                             return sqlite3.SQLITE_OK
                         if action == sqlite3.SQLITE_READ and arg in tables and (
@@ -391,6 +396,9 @@ class DatabaseManager:
                         return sqlite3.SQLITE_DENY
 
                     raw.execute("PRAGMA trusted_schema=OFF")
+                    if explain:
+                        # Both reads must see the same SQLite snapshot.
+                        raw.execute("BEGIN")
                     raw.set_authorizer(authorize)
                     raw.set_progress_handler(lambda: time.perf_counter() >= deadline, 500)
                 elif dialect == "postgresql":
@@ -402,6 +410,15 @@ class DatabaseManager:
                 result = conn.exec_driver_sql(sql_query)
                 columns = list(result.keys())
                 rows = [dict(zip(columns, row)) for row in result.fetchmany(settings.max_query_rows)]
+                if explain:
+                    from app.core.aggregate import describe
+                    try:
+                        sample = dialect == "sqlite" and registered is self.databases.get(db_id) and (
+                            self.databases[db_id].get("file_path") == str(SAMPLE_DATA_DIR / f"{db_id}.db"))
+                        aggregate = describe(conn, db_id, sql_query, columns, rows, tables, sample)
+                    except Exception:
+                        # An optional explanation must never replace a successful result.
+                        aggregate = {"records": None}
         except QueryValidationError:
             raise
         except Exception:
@@ -418,6 +435,7 @@ class DatabaseManager:
             "rows": rows,
             "row_count": len(rows),
             "execution_time_ms": execution_time_ms,
+            "aggregate": aggregate,
             "query": sql_query
         }
 

@@ -211,3 +211,61 @@ def test_configured_key_survives_process_restart():
         for _ in range(2)
     ]
     assert keys[0] == keys[1]
+
+
+def test_department_source_snapshot():
+    import sqlite3
+    from app.config import SAMPLE_DATA_DIR
+    result = query(question="How many students are in the AI department?")
+    run = parts(result)["execution"]
+    aggregate = run["aggregate"]
+    with sqlite3.connect((SAMPLE_DATA_DIR / "college_records.db").as_uri()+"?mode=ro", uri=True) as db:
+        expected = db.execute("""SELECT student_id FROM students WHERE dept_id IN
+            (SELECT dept_id FROM departments WHERE dept_name LIKE 'Artificial Intelligence%')""").fetchall()
+    assert len(expected) == run["rows"][0]["student_count"] == 5
+    assert sorted(x[0] for x in expected) == sorted(r["s.student_id"] for r in aggregate["records"])
+    assert all(set(r) == {"s.student_id", "d.dept_name"} for r in aggregate["records"])
+    assert aggregate["filters"] and "JOIN" in aggregate["source_sql"]
+    assert verify(result["evidence_dna"], public_info()["public_key"])["valid"]
+
+
+@pytest.mark.parametrize("question,operation,key", [
+    ("Average price of products.", "AVG", "price"),
+    ("Total revenue from orders", "SUM", "total_amount"),
+])
+def test_numeric_contributions(question, operation, key):
+    result = query(database_id="ecommerce_store", question=question)
+    stages = parts(result)
+    assert stages["request"]["database_id"] == "ecommerce_store"
+    evidence = stages["execution"]["aggregate"]
+    values = [r[key] for r in evidence["records"]]
+    calc = next(c for c in evidence["calculations"] if c["operation"] == operation)
+    assert calc["total"] == pytest.approx(sum(values))
+    assert calc["count"] == len(values)
+    expected = sum(values) / len(values) if operation == "AVG" else sum(values)
+    assert result["rows"][0][calc["column"]] == pytest.approx(expected)
+
+
+def test_attribution_limits(monkeypatch):
+    from app.core.database_manager import db_manager, settings
+    run = db_manager.execute_query
+    for sql in ("SELECT COUNT(DISTINCT email) FROM students",
+                "SELECT AVG(cgpa) FROM students GROUP BY dept_id"):
+        assert run("college_records", sql)["aggregate"]["records"] is None
+    monkeypatch.setattr(settings, "max_query_rows", 2)
+    assert run("college_records", "SELECT COUNT(*) FROM students")["aggregate"]["records"] is None
+
+
+def test_empty_score_explanation_and_switch():
+    top = query()
+    assert "Arun" in str(top["rows"])
+    empty = query(question="Show students with attendance above 100%.")
+    assert parts(empty)["execution"]["rows"] == []
+    import sqlite3
+    from app.config import SAMPLE_DATA_DIR
+    with sqlite3.connect((SAMPLE_DATA_DIR / "college_records.db").as_uri()+"?mode=ro", uri=True) as db:
+        assert db.execute(empty["sanitized_sql"]).fetchall() == []
+        assert db.execute("SELECT MAX(attendance_percentage) FROM attendance").fetchone() == (96,)
+    assert "> 100" in empty["sanitized_sql"]
+    assert empty["verification"]["reliability_score"] == 96
+    assert "four points" in empty["verification"]["reason"]

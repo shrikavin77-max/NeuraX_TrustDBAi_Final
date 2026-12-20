@@ -172,7 +172,7 @@ const DEMO_SCENARIOS_BY_DB = {
     { label: "Section A Tutor", query: "Who is the tutor of section A?" },
     { label: "OS Faculty A", query: "Who is the os faculty of section A?" },
     { label: "AI Dept Count", query: "How many students are in the AI department?" },
-    { label: "0-Row Guard", query: "Show students with attendance above 100%." },
+    { label: "Data Quality Checks · 0-Row Guard", query: "Show students with attendance above 100%." },
     { label: "Top Attendance", query: "Who has the highest attendance?" },
   ],
   ecommerce_store: [
@@ -210,7 +210,6 @@ const CURATED_PROMPTS = {
   college_records: [
     "Who is the tutor of section A?",
     "How many students are in the AI department?",
-    "Show students with attendance above 100%.",
     "Who has the highest attendance?",
     "List the tutors who have names starting with A.",
   ],
@@ -867,7 +866,37 @@ function VerificationDetailDrawer({ verification, isOpen, onToggle }) {
 // =============================================================================
 // CLAIM RECEIPTS — per-claim verification receipts under the answer card
 // =============================================================================
-function ClaimReceipts({ claims, loading = false, error = null, onRetry = null, onSelectClaim = null, activeClaimIdx = null }) {
+function AggregateEvidence({stages}) {
+  const run = stages.execution
+  const data = run.aggregate
+  if (!data) return null
+  const generated = stages.candidate.original_sql
+  return h('section',{className:'space-y-2 text-xs break-words'},
+    h('strong',null,'Aggregate evidence · '+stages.request.database_id),
+    h('p',null,stages.request.question),
+    data.tables && h('p',null,'Tables · '+data.tables.join(', ')),
+    data.columns?.length>0 && h('p',null,'Columns · '+data.columns.join(', ')),
+    data.operations && h('p',null,'Operations · '+data.operations.join(', ')),
+    data.filters && h('p',null,'Filters · '+(data.filters.join(' · ') || 'No WHERE or HAVING clause')),
+    h('p',null,'Generated SQL'),h('code',{className:'block whitespace-pre-wrap break-all'},generated),
+    generated!==run.sql && h('p',null,'Executed SQL · ',h('code',null,run.sql)),
+    h('p',null,'Returned result · '+JSON.stringify(run.rows)),
+    h('p',null,'Verification applies to the aggregate answer. Individual records are not independently verified.'),
+    data.records == null
+      ? h('p',null,'Complete source attribution unavailable for this database, query shape or record limit.')
+      : h(React.Fragment,null,
+          data.calculations.map(c=>h('p',{key:c.column},c.expression+' · '+
+            (c.operation==='COUNT' ? c.count+' matching records' :
+             !c.count ? 'No non-null values' :
+             c.operation==='AVG' ? 'Sum '+c.total+' ÷ '+c.count+' non-null values' :
+             'Sum of '+c.count+' non-null values')+' → '+String(c.result))),
+          h('details',null,h('summary',{className:'cursor-pointer'},'Matching synthetic records ('+data.records.length+')'),
+            h('p',null,'Selected fields from the same read snapshot. Physical storage locations are unknown.'),
+            h('code',{className:'block whitespace-pre-wrap break-all'},data.source_sql),
+            data.records.map((r,i)=>h('p',{key:i},Object.entries(r).map(([k,v])=>k+' = '+String(v)).join(' · '))))))
+}
+
+function ClaimReceipts({ claims, receipt, loading = false, error = null, onRetry = null, onSelectClaim = null, activeClaimIdx = null }) {
   const [expanded, setExpanded] = useState({});
 
   if (!SHOW_CLAIMS) return null;
@@ -911,6 +940,14 @@ function ClaimReceipts({ claims, loading = false, error = null, onRetry = null, 
     return 'badge-warning-luxury';
   };
 
+  let signedStages
+  if (receipt?.payload && Object.values(expanded).some(Boolean)) {
+    try {
+      signedStages = Object.fromEntries(JSON.parse(receipt.payload).chain.map(s=>[s.stage,s.data]))
+    } catch {
+      // Older saved claims may have no readable receipt.
+    }
+  }
   const toggleClaim = (idx) => setExpanded(prev => ({ ...prev, [idx]: !prev[idx] }));
 
   return h('div', { className: 'mt-4 rounded-2xl luxury-card overflow-hidden border border-[var(--border-subtle)] animate-entrance' },
@@ -983,6 +1020,7 @@ function ClaimReceipts({ claims, loading = false, error = null, onRetry = null, 
                 )
               )
             ),
+            signedStages && h(AggregateEvidence,{stages:signedStages}),
             caveats.length > 0 && h('div', { className: 'rounded-xl p-3 bg-[var(--warning-bg)] border border-[var(--warning-border)] space-y-1.5' },
               h('div', { className: 'flex items-center space-x-1.5 text-[var(--warning)]' },
                 h(Icon, { name: 'alertTriangle', className: 'w-3.5 h-3.5 shrink-0' }),
@@ -1080,6 +1118,7 @@ function EvidenceDNA({receipt,expanded=false}) {
     busy && h('p',{role:'status'},'Checking key…'),
     !busy&&h('p',{role:'status',className:!feedback?'neutral':feedback.valid?'pass':'fail'},feedback?.message||'Signature has not been checked yet.'),
     h('strong',null,'Claim evidence'),h('p',null,'References identify result cells and source columns where available. Physical source rows may be unknown.'),
+    h(AggregateEvidence,{stages}),
     stages.claims.length===0 && h('p',null,'No result claims recorded.'),
     stages.claims.map((claim,i)=>h('div',{key:i,className:'border-l-2 border-[var(--champagne-border)] pl-3 space-y-1'},
       h('p',null,claim.verdict+' · '+claim.claim.replaceAll('**','')),
@@ -1209,6 +1248,7 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
         result.counterfactual?.status==='COUNTEREXAMPLE'&&badge('COUNTEREXAMPLE'),
         children,
         SHOW_CLAIMS && h(ClaimReceipts, {
+          receipt: result.evidence_dna,
           claims: result.claims ?? verification?.claims,
           onSelectClaim: handleSelectProofClaim,
           activeClaimIdx: activeProofClaim ? activeProofClaim.idx : null
