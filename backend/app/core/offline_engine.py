@@ -38,7 +38,7 @@ class OfflineNLEngine:
         
         # Only whole, unfiltered requests qualify. Resolve identifiers from the schema.
         simple = re.fullmatch(r"(?:how many|count) (\w+)(?: are there)?[?]?", q_lower)
-        metric = re.fullmatch(r"(average|maximum|minimum|sum of) (\w+) (?:in|of|from) (\w+)[?]?", q_lower)
+        metric = re.fullmatch(r"(average|maximum|minimum|sum of) (\w+) (?:in|of|from) (\w+)[?.]?", q_lower)
         if simple or metric:
             target = table_map.get(simple[1] if simple else metric[3])
             if target:

@@ -184,29 +184,64 @@ function Worlds({ result }) {
     h('p', null, result.reason),
   )
 }
-function SemanticLab({ onRepair, repair }) {
-  const initial = semanticCases.findIndex((a) => a[0].startsWith('Precision'))
-  const [index, pick] = useState(initial),
-    [sql, edit] = useState(semanticCases[initial][3])
-  const [result, set] = useState(null),
-    [busy, wait] = useState(false)
-  const [, database_id, question] = semanticCases[index]
+function SemanticLab({ current, queryId, pending, demo, session, updateLab, scenario, ...props }) {
+  return h('div', { className: 'stack' },
+    h('div', { className: 'actions', role: 'group', 'aria-label': 'Verification source' },
+      [false, true].map(example => h('button', {
+        key: String(example),
+        'aria-pressed': demo === example,
+        disabled: !!pending,
+        className: demo === example ? 'gold-btn' : 'outline-btn',
+        onClick: () => {
+          if (example !== demo) updateLab({ id: null, challenge: null, demo: example, result: null, sql: null, error: null })
+        },
+      }, example ? 'Demo Scenarios' : 'Current Query'))),
+    demo || current
+      ? h(AuditWorkspace, { ...props, key: demo ? 'demo' : queryId,
+          current: demo ? null : current, queryId, session, updateLab, index: scenario })
+      : h('p', { role: 'status' }, pending ? 'Waiting for the answer…'
+          : 'Ask a question in this database or choose Demo Scenarios.'))
+}
+
+function AuditWorkspace({ onRepair, repair, current, queryId, session, updateLab, index }) {
+  const candidate = session?.sql ?? semanticCases[index][3]
+  const rerun = session?.result
+  const [busy, wait] = useState(false)
+  const request = React.useRef(null)
+  React.useEffect(() => () => request.current?.abort(), [])
+  const result = rerun || current
+  const database_id = current ? current.database_id : semanticCases[index][1]
+  const question = current ? current.question : semanticCases[index][2]
+  const sql = current ? current.generated_sql || '' : candidate
   const audit = result?.original_semantic_audit || result?.semantic_audit
   const before = result?.original_counterfactual || result?.counterfactual
+  const repairable = audit?.verdict === 'MISMATCH' || before?.status === 'COUNTEREXAMPLE'
+  const passed = audit?.verdict === 'ALIGNED' && before?.status === 'PASSED'
+  const unsupported = current && (!sql.trim() || !current.intent_contract?.complete)
   async function run(autoheal) {
+    if (current && (unsupported || (autoheal && !repairable))) return
     if (autoheal) onRepair()
     wait(true)
-    set(null)
+    const ctrl = request.current = new AbortController()
     try {
       const res = await fetch('/api/query/semantic-audit', {
+        signal: ctrl.signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ database_id, question, custom_sql: sql, autoheal }),
       })
       const data = await res.json()
-      set(res.ok ? data : { error: typeof data.detail === 'string' ? data.detail : 'Validation failed.' })
+      if (ctrl.signal.aborted) return
+      if (!res.ok || data.database_id !== database_id || data.question !== question || data.generated_sql !== sql)
+        throw new Error('The audit could not be matched to this query.')
+      const receiptId = JSON.parse(data.evidence_dna.payload).header.receipt_id
+      updateLab({
+        id: queryId || receiptId,
+        challenge: !current && autoheal ? session?.challenge : data.evidence_dna,
+        result: data, error: null,
+      })
     } catch {
-      set({ error: 'Audit service unavailable.' })
+      if (!ctrl.signal.aborted) updateLab({ error: 'Audit failed. Check the candidate SQL and service.' })
     } finally {
       wait(false)
     }
@@ -228,7 +263,7 @@ function SemanticLab({ onRepair, repair }) {
         ),
         h('h1', null, repair ? 'AutoHeal Studio' : 'Counterfactual Lab'),
       ),
-      h(
+      !current && h(
         'select',
         {
           'aria-label': 'Scenario',
@@ -236,9 +271,7 @@ function SemanticLab({ onRepair, repair }) {
           disabled: busy,
           onChange: (e) => {
             const i = +e.target.value
-            pick(i)
-            edit(semanticCases[i][3])
-            set(null)
+            updateLab({ id: null, challenge: null, demo: true, index: i, sql: null, result: null, error: null })
           },
         },
         semanticCases.map(([name], i) => h('option', { key: i, value: i }, name)),
@@ -258,7 +291,8 @@ function SemanticLab({ onRepair, repair }) {
           h(
             'p',
             null,
-            index === initial
+            current ? 'Ask receipt · ' + queryId + ' · Answer ' + current.verification.status
+              : index === 1
               ? 'Rounding can change an average even when the function and column match.'
               : 'Compare query behavior with the independently extracted contract.',
           ),
@@ -270,10 +304,10 @@ function SemanticLab({ onRepair, repair }) {
           h('textarea', {
             'aria-label': 'Candidate SQL',
             value: sql,
+            readOnly: !!current,
             disabled: busy,
             onChange: (e) => {
-              edit(e.target.value)
-              set(null)
+              updateLab({ id: null, challenge: null, demo: true, sql: e.target.value, result: null, error: null })
             },
           }),
         ),
@@ -281,7 +315,10 @@ function SemanticLab({ onRepair, repair }) {
       h(
         'div',
         { className: 'between' },
-        h('small', null, 'Controlled inputs include intentionally faulty SQL. Synthetic data only.'),
+        h('small', null, current
+          ? rerun ? 'Separate synthetic recheck · The signed Ask receipt records the original checks.'
+            : 'Checks from Ask · Isolated synthetic data'
+          : 'Independent demo · ' + database_id + ' · Synthetic evidence only' + (queryId ? ' · Query ID · ' + queryId : '')),
         h(
           'div',
           { className: 'actions' },
@@ -289,13 +326,13 @@ function SemanticLab({ onRepair, repair }) {
             'button',
             {
               className: repair || before ? '' : 'gold-btn',
-              disabled: busy || !sql.trim(),
+              disabled: busy || unsupported || !sql.trim(),
               onClick: () => run(false),
             },
             glyph('flask-conical', 16),
-            'Audit candidate',
+            current ? 'Recheck SQL' : 'Audit candidate',
           ),
-          h(
+          ((!current && !result) || (repairable && result?.repair_status !== 'REPAIRED')) && h(
             'button',
             {
               className: repair || before?.status === 'COUNTEREXAMPLE' ? 'gold-btn' : '',
@@ -308,6 +345,7 @@ function SemanticLab({ onRepair, repair }) {
         ),
       ),
     ),
+    session?.error && h('p', { role: 'alert' }, session.error),
     busy && h('p', { role: 'status' }, 'Running controlled checks…'),
     result &&
       (result.error
@@ -322,7 +360,10 @@ function SemanticLab({ onRepair, repair }) {
               h('span', null, 'Synthetic test ', badge(before?.status)),
               h('span', null, 'AutoHeal ', badge(result.repair_status)),
             ),
-            repair && h(AutoHealPanel, { data: result, studio: true }),
+            repair && passed && h('p', { role: 'status' }, 'No repair required — no errors detected by the supported verification checks.'),
+            !passed && !repairable && h('p', { role: 'status' },
+              'Verification limited. ', before?.reason || result.repair_reason || 'No supported SQL candidate.'),
+            repair && !passed && h(AutoHealPanel, { data: result, studio: true }),
             before && h(Worlds, { result: before }),
             result.repair_status === 'REPAIRED' &&
               h(

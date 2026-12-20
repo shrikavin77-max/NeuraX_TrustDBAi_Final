@@ -28,7 +28,7 @@ Use modern Edge or Chrome and the offline provider. Local scripts, CSS, system f
 
 ## Three-minute walkthrough
 
-Choose **Grand Finale demo** on Overview. Inspect the college attendance answer and SQL. Choose **Challenge** and **Audit candidate**. Compare the rounded average to the synthetic reference. Choose **Audit and Repair**, inspect the SQL change and checks, then **Receipt** to verify the original college query. **Evaluate** opens the recorded comparison. See the [script](docs/finale-demo-script.md) and [pitch](docs/finale-pitch.md).
+Choose **Grand Finale demo** on Overview. Inspect the college attendance answer and SQL. Choose **Challenge** to inspect the current query, **Repair** to review whether a fix was needed, then **Receipt** to verify the signed Ask result. **Evaluate** opens an independent benchmark. For a separate e-commerce example, select **Demo Scenarios** in Challenge, then **Audit candidate** and **Audit and Repair**. Receipt now shows the signed synthetic audit. Select **Current Query** to return to the original conversation. See the [script](docs/finale-demo-script.md) and [pitch](docs/finale-pitch.md).
 
 ![Isolated precision challenge](docs/royal/light-lab.png)
 
@@ -88,4 +88,4 @@ Public demo mode uses six synthetic databases including a fictional section rost
 
 The Blueprint generates NEURAX_RECEIPT_KEY as a durable environment secret. For manual setup, use a private base64-encoded 32-byte Ed25519 seed in the host's secret manager. Keep the secret across redeployments. Desktop installs create a protected key under the current user's local application state directory. NEURAX_KEY_DIR can point to a private directory on an atomic-rename or hard-link capable local filesystem. Do not place this directory under a public or shared folder. On Windows, use a directory with access restricted to the current user and system administrators.
 
-[GitHub Pages](https://shrikavin77-max.github.io/NeuraX_TrustDBAi_Final/) serves the static project overview. A verified hosted link will be listed here after the web service is available. [Deployment report](docs/production-deployment-report.md)
+[GitHub Pages](https://shrikavin77-max.github.io/NeuraX_TrustDBAi_Final/) serves the static project overview. [Open the live Render demo](https://neurax-royal-demo.onrender.com/). The Free instance can take time to wake up. [Deployment report](docs/production-deployment-report.md)

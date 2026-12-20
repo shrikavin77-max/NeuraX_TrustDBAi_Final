@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory() as directory:
  await contains('96')
  await shot('attendance')
  await button('2 · Challenge')
+ await contains('Who has the highest attendance?')
+ await button('Demo Scenarios')
  await p.getByText('Audit candidate',{exact:true}).click()
  await contains('COUNTEREXAMPLE')
  await contains('6.625')

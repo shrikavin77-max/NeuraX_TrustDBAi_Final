@@ -580,7 +580,7 @@ async def verify_custom_answer(req: VerifyRequest):
         checks=verification["checks"]
     )
 
-@router.post("/semantic-audit", response_model=SemanticResult)
+@router.post("/semantic-audit", response_model=QueryResponse)
 async def semantic_test(req: QueryRequest):
     """Controlled comparison only. Candidate SQL runs only on isolated synthetic fixtures."""
     db_id = req.database_id or settings.default_database_id
@@ -595,9 +595,29 @@ async def semantic_test(req: QueryRequest):
     challenge = counterfactual.evaluate(contract, sql, audit, schema)
     repair = heal(req.question, contract, schema, req.custom_sql, (valid,sql,error), audit, challenge,
                   enabled=bool(req.autoheal))
+    entry = {"status": "SYNTHETIC_ONLY"}
     if req.autoheal:
-        record_audit_log(req.question, db_id, repair.final_sql, "SYNTHETIC_ONLY", 0, 0, "controlled",
+        entry = record_audit_log(req.question, db_id, repair.final_sql, "SYNTHETIC_ONLY", 0, 0, "controlled",
             verification_status="SKIPPED", semantic_verdict=repair.final_semantic_audit.verdict,
             counterfactual_status=repair.final_counterfactual["status"], repair=repair.model_dump())
-    return {**semantic_fields(contract, repair.final_semantic_audit, repair.final_counterfactual),
-            **repair.model_dump()}
+    reason = "Synthetic checks only. Source query execution and answer verification were skipped."
+    response = QueryResponse(
+        question=req.question, database_id=db_id, provider_used="controlled",
+        generated_sql=req.custom_sql, sanitized_sql=sql, is_safe=True,
+        columns=[], rows=[], row_count=0, execution_time_ms=0,
+        natural_answer=reason, security=SecurityDetails(),
+        verification=VerificationDetails(
+            status="SKIPPED", grounded=False, reliability_score=0, reason=reason,
+            hallucination_risk_pct=None, hallucination_risk_level=None,
+        ),
+        trust_pipeline=[
+            TrustPipelineStep(step_id=1, name="Synthetic checks",
+                              status=repair.final_counterfactual["status"],
+                              description=repair.final_counterfactual["reason"]),
+            TrustPipelineStep(step_id=2, name="Source execution", status="SKIPPED", description=reason),
+        ],
+        verification_latency_ms=0,
+        **semantic_fields(contract, repair.final_semantic_audit, repair.final_counterfactual),
+        **repair.model_dump(),
+    )
+    return seal(response, schema, entry, req)

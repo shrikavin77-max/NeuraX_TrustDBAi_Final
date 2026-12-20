@@ -25,7 +25,7 @@ function Arena() {
         'div',
         { className: 'kicker' },
         glyph('chart-no-axes-combined'),
-        'Evaluation Arena / Offline · v' + report.version,
+        'Evaluation Arena / Independent offline benchmark · v' + report.version,
       ),
       h(
         'h1',

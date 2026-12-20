@@ -1646,8 +1646,22 @@ function App() {
   const navItems=Object.fromEntries(Object.entries(destinations).map(([k,[label]])=>[k,label]))
   const thread=archive.thread
   const last=thread?.messages.at(-1)
-  const currentResult=last?.result
-  const activeQuery=last?.expanded||last?.question
+  const currentResult = !pending && thread?.db === activeDb && last?.result?.database_id === activeDb
+    ? last.result : null
+  const queryId = currentResult && last.receiptId
+  const [lab, setLab] = useState(null)
+  const scope = JSON.stringify([activeDb, thread?.id, queryId, pending])
+  const session = lab?.scope === scope ? lab : null
+  const demo = !!session?.demo
+  const scenario = session?.index ?? 1
+  const labResult = session?.result
+  const workflowId = demo ? session?.id : queryId
+  const receiptResult = session?.demo ? labResult : currentResult
+  const labView = ['lab','repair','dna','arena'].includes(activeTab)
+  const selectedDb = labView && session?.demo ? semanticCases[scenario][1] : activeDb
+  function updateLab(change) {
+    setLab(previous => ({ ...(previous?.scope === scope ? previous : { scope, demo, index: scenario }), ...change }))
+  }
   const schemaData=schemasByDb[activeDb]
   const toastTimer=useRef(null)
   function showToast(msg){
@@ -1698,6 +1712,7 @@ function App() {
   },[activeTab])
   function go(id){
     showDrawer(false)
+    if(id==='ask') setLab(null)
     if(id==='settings')setIsSettingsOpen(true)
     else setActiveTab(id)
   }
@@ -1709,6 +1724,7 @@ function App() {
   }
   function switchChat(db,chat=null,view='ask'){
     stop()
+    setLab(null)
     archive.focus(chat?.id||'')
     setActiveDb(db)
     setInputQuery('')
@@ -1726,6 +1742,7 @@ function App() {
     const submitted=(expanded||question).trim()
     const provider=demo?'offline':settingsData.llm_provider
     const message={question:question.trim(),expanded,sqlMode,at:Date.now()}
+    setLab(null)
     setPending(question);setInputQuery('')
     try{
       const r=await fetch('/api/query',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json'},
@@ -1779,13 +1796,13 @@ function App() {
   return h('div',{'data-saving':archive.writes>0,className:'royal'+(compact&&!mobile?' compact':'')},
     !mobile?sidebar:drawer&&h(Modal,{title:'Navigation',styleName:'drawer',close:()=>showDrawer(false)},sidebar),
     h('div',{className:'desk'},
-      h(RoyalHeader,{tab:activeTab,db:activeDb,choose:id=>switchChat(id,null,activeTab),databases,provider:settingsData.llm_provider,
+      h(RoyalHeader,{tab:activeTab,db:selectedDb,choose:id=>switchChat(id,null,activeTab),databases,provider:settingsData.llm_provider,
         menu:()=>showDrawer(true),help:()=>showHelp(true),busy:!!pending}),
       guided&&h('div',{className:'guide'},
         h('strong',null,'Grand Finale'),
         ['1 · Ask','2 · Challenge','3 · Repair','4 · Receipt','5 · Evaluate'].map((label,i)=>{
           const id=['ask','lab','repair','dna','arena'][i]
-          return h('button',{key:id,onClick:()=>go(id),'aria-current':activeTab===id?'step':undefined},label)
+          return h('button',{key:id,onClick:()=>{if(id==='ask')setLab(null);go(id)},'aria-current':activeTab===id?'step':undefined},label)
         }),h('button',{onClick:()=>guide(false)},'Exit guide')),
       archive.problem&&h('p',{role:'alert'},archive.problem),
       h('main',{className:activeTab==='ask'?'chat-view':'page'},
@@ -1799,9 +1816,25 @@ function App() {
         SHOW_CLAIMS&&h('button',{onClick:()=>go('audit')},'Audit an answer'),
         h('button',{onClick:()=>go('hallucination')},'Hallucination Lab'))),
         h(Trace,{r:currentResult}),currentResult?.intent_contract&&h(IntentPanel,{data:currentResult})),
-      ['lab','repair'].includes(activeTab)&&h(SemanticLab,{repair:activeTab==='repair',onRepair:()=>go('repair')}),
-      activeTab==='dna'&&h('div',{className:'box proof'},h('h1',null,'Evidence DNA'),h('p',null,activeQuery?'Source query · '+activeQuery:'Synthetic audits do not issue receipts.'),
-        currentResult?.evidence_dna?h(EvidenceDNA,{key:currentResult.evidence_dna.signature,receipt:currentResult.evidence_dna,expanded:true}):'Run a normal query to issue a receipt.',h(PinnedCheck)),
+      ['lab','repair'].includes(activeTab)&&h(SemanticLab,{
+        key:scope, current:currentResult, queryId:workflowId, pending, demo, session, updateLab,
+        scenario, scope,
+        repair:activeTab==='repair',onRepair:()=>go('repair')}),
+      activeTab==='dna'&&h('div',{className:'box proof'},h('h1',null,'Evidence DNA'),
+        session?.demo && h('p',null,'Demo Scenarios · Synthetic only · '+semanticCases[scenario][1]+' · '+semanticCases[scenario][2]),
+        workflowId && h('small',null,'Query ID · '+workflowId),
+        receiptResult?.evidence_dna
+          ? h(React.Fragment,null,
+              !session?.demo && h('p',null,activeDb+' · '+receiptResult.question),
+              h(EvidenceDNA,{key:receiptResult.evidence_dna.signature,receipt:receiptResult.evidence_dna,expanded:true}))
+          : session?.demo?'Audit this scenario to issue its receipt.':'Run a query to issue a receipt.',
+        session?.demo && session.challenge && session.challenge.signature !== labResult?.evidence_dna?.signature &&
+          h('details',null,h('summary',null,'Original challenge receipt'),
+            h('pre',null,session.challenge.payload),h('button',{onClick:()=>saveEvidenceFile(session.challenge,'challenge.json')},'Save challenge receipt')),
+        !session?.demo && labResult?.evidence_dna && h('details',null,
+          h('summary',null,'Signed synthetic recheck · '+labResult.repair_status),
+          h('pre',null,labResult.evidence_dna.payload),h('button',{onClick:()=>saveEvidenceFile(labResult.evidence_dna,'recheck.json')},'Save recheck receipt')),
+        h(PinnedCheck)),
       activeTab==='arena'&&h(Arena),
       activeTab === 'explore' && h('div', { className: 'space-y-6 animate-entrance pb-8' },
         h('div',{className:'between catalog-top'},
