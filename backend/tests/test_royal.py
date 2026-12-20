@@ -54,3 +54,13 @@ def test_royal_offline_resources():
     ids = {symbol.get("id") for symbol in sprite.getroot()}
     for path in FRONTEND.glob("*.js"):
         assert set(re.findall(r"glyph\(['\"]([\w-]+)", path.read_text(encoding="utf8"))) <= ids
+
+
+def test_launcher_guard_applies_only_to_desktop_startup(monkeypatch):
+    import importlib
+    import sys
+
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    importlib.reload(launch)
+    with pytest.raises(SystemExit, match="project virtual environment"):
+        launch.main()

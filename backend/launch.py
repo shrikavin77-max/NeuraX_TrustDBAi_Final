@@ -9,15 +9,6 @@ import webbrowser
 import json
 from urllib.request import build_opener, ProxyHandler
 
-if sys.prefix == sys.base_prefix:
-    raise SystemExit("Please use the project virtual environment.")
-for module in ("fastapi","uvicorn","sqlalchemy","sqlglot","cryptography","multipart","httpx","pydantic"):
-    if not find_spec(module):
-        raise SystemExit("Missing "+module+". Run setup_neurax.bat.")
-import uvicorn
-from app.main import app
-from app.core.evidence_dna import public_info
-
 
 def running_workspace(identity, port=8000):
     """Recognize this local build without following redirects or sending credentials."""
@@ -47,6 +38,15 @@ def running_workspace(identity, port=8000):
 
 
 def main():
+    if sys.prefix == sys.base_prefix:
+        raise SystemExit("Please use the project virtual environment.")
+    for module in ("fastapi","uvicorn","sqlalchemy","sqlglot","cryptography","multipart","httpx","pydantic"):
+        if not find_spec(module):
+            raise SystemExit("Missing "+module+". Run setup_neurax.bat.")
+    import uvicorn
+    from app.main import app
+    from app.core.evidence_dna import public_info
+
     identity = public_info()
     check = "--check" in sys.argv
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000, log_level="warning"))
