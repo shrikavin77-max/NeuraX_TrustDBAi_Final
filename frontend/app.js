@@ -728,7 +728,7 @@ function AutoHealPanel({data,studio=false}) {
     !studio&&data.original_counterfactual?.status==='COUNTEREXAMPLE' &&
       h(CounterfactualPanel,{result:data.original_counterfactual}),
     h('div',{className:'diff-panes grid gap-2 grid-cols-1 sm:grid-cols-2'},
-      sql('Original SQL',data.original_sql), sql(accepted?'Accepted SQL':'Unchanged SQL',data.final_sql)),
+      sql('Original SQL',data.original_sql), sql(accepted?'Accepted SQL':'Final SQL (unrepaired)',data.final_sql)),
     data.repair_trace.map(a=>h('div',{key:a.number,className:'border-t border-[var(--border-subtle)] pt-2 space-y-2'},
       h('strong',null,'Attempt '+a.number+' · '+a.strategy+' · '+a.latency_ms+' ms'),
       a.changes.map((change,i)=>h('div',{key:i,className:'break-all'},

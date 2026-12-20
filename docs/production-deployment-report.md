@@ -15,7 +15,7 @@ Render Free uses ephemeral local storage and sleeps after inactivity. Render doc
 - The public-profile integration test verified all six sample databases with SQLite integrity and foreign-key checks. It checked the synthetic sixth dataset through the query API, verified static assets and confirmed that provider overrides, connection settings, uploads and shared audit records are unavailable.
 - The local sixth database is a user upload with unknown provenance. The seven-row AI DS table passed SQLite integrity and foreign-key checks. It stays local. The hosted substitute has three fictional section records, separate from the original. The hosted seeds also replace the legacy section staffing rows and use reserved-domain student and customer contact details. Local data is preserved.
 - The offline Edge walkthrough and interaction suite passed in both themes, including the guided demo, chat management, responsive layouts, and voice permission fallback. Physical microphone recognition was outside the test coverage.
-- No external AI keys are needed for the hosted demo. Local provider code remains available. Provider quota exhaustion and live voice recognition were not exercised against external services.
+- The hosted profile runs without external AI keys. The OpenAI adapter fell back to offline SQL in controlled simulations of missing credentials, HTTP 429, connection failure and timeout. Live external provider quota and microphone recognition were outside the test coverage.
 - A valid signature establishes integrity and authenticity under the trusted key. It does not establish factual correctness outside the tested scope.
 - The latest evaluation is the checked-in 77-case run. It recorded 37/38 faulty SQL detections and 31/38 sample-matching repairs. This release does not claim new performance measurements.
 
@@ -30,5 +30,7 @@ Each row below was checked through the semantic-audit API with repair disabled a
 | Average price of products · `SELECT SUM(price) FROM products` | MISMATCH | Same twelve prices. Oracle expected 6.625. Candidate returned their sum, 79.5. | `SELECT AVG("price") FROM products LIMIT 100` |
 
 ## Release references
+
+[GitHub Actions](https://github.com/shrikavin77-max/NeuraX_TrustDBAi_Final/actions/runs/50635773426) recorded 217 passing tests on the production configuration commit. The next commit corrects the unrepaired SQL display label and updates these validation notes.
 
 The Git commit containing this file identifies the production preparation release. See [main](https://github.com/shrikavin77-max/NeuraX_TrustDBAi_Final/tree/main) and its [GitHub Actions runs](https://github.com/shrikavin77-max/NeuraX_TrustDBAi_Final/actions). The pre-production fallback remains available at `cc2fa90`.
