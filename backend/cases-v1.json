@@ -1,0 +1,772 @@
+[
+  {
+    "id": 1,
+    "database": "college_records",
+    "category": "retrieval",
+    "question": "Show all students",
+    "reference": "SELECT * FROM students",
+    "candidate": "SELECT * FROM students",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 2,
+    "database": "college_records",
+    "category": "retrieval",
+    "question": "Show all students",
+    "reference": "SELECT * FROM students",
+    "candidate": "SELECT * FROM students LIMIT 1",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 3,
+    "database": "college_records",
+    "category": "missing filter",
+    "question": "Show students with cgpa above 8",
+    "reference": "SELECT * FROM students WHERE cgpa > 8",
+    "candidate": "SELECT * FROM students WHERE cgpa > 8",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 4,
+    "database": "college_records",
+    "category": "missing filter",
+    "question": "Show students with cgpa above 8",
+    "reference": "SELECT * FROM students WHERE cgpa > 8",
+    "candidate": "SELECT * FROM students",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 5,
+    "database": "college_records",
+    "category": "comparison",
+    "question": "Show students with cgpa below 8",
+    "reference": "SELECT * FROM students WHERE cgpa < 8",
+    "candidate": "SELECT * FROM students WHERE cgpa < 8",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 6,
+    "database": "college_records",
+    "category": "comparison",
+    "question": "Show students with cgpa below 8",
+    "reference": "SELECT * FROM students WHERE cgpa < 8",
+    "candidate": "SELECT * FROM students WHERE cgpa <= 8",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 7,
+    "database": "college_records",
+    "category": "aggregation",
+    "question": "Average cgpa of students",
+    "reference": "SELECT AVG(cgpa) FROM students",
+    "candidate": "SELECT AVG(cgpa) FROM students",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 8,
+    "database": "college_records",
+    "category": "aggregation",
+    "question": "Average cgpa of students",
+    "reference": "SELECT AVG(cgpa) FROM students",
+    "candidate": "SELECT SUM(cgpa) FROM students",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 9,
+    "database": "college_records",
+    "category": "direction",
+    "question": "Top 2 students by cgpa",
+    "reference": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 2",
+    "candidate": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 2",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 10,
+    "database": "college_records",
+    "category": "direction",
+    "question": "Top 2 students by cgpa",
+    "reference": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 2",
+    "candidate": "SELECT * FROM students ORDER BY cgpa ASC LIMIT 2",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 11,
+    "database": "college_records",
+    "category": "limit",
+    "question": "Top 4 students by cgpa",
+    "reference": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 4",
+    "candidate": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 4",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 12,
+    "database": "college_records",
+    "category": "limit",
+    "question": "Top 4 students by cgpa",
+    "reference": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 4",
+    "candidate": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 3",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 13,
+    "database": "healthcare",
+    "category": "retrieval",
+    "question": "Show all doctors",
+    "reference": "SELECT * FROM doctors",
+    "candidate": "SELECT * FROM doctors",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 14,
+    "database": "healthcare",
+    "category": "retrieval",
+    "question": "Show all doctors",
+    "reference": "SELECT * FROM doctors",
+    "candidate": "SELECT * FROM doctors LIMIT 1",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 15,
+    "database": "healthcare",
+    "category": "missing filter",
+    "question": "Show doctors with experience_years above 12",
+    "reference": "SELECT * FROM doctors WHERE experience_years > 12",
+    "candidate": "SELECT * FROM doctors WHERE experience_years > 12",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 16,
+    "database": "healthcare",
+    "category": "missing filter",
+    "question": "Show doctors with experience_years above 12",
+    "reference": "SELECT * FROM doctors WHERE experience_years > 12",
+    "candidate": "SELECT * FROM doctors",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 17,
+    "database": "healthcare",
+    "category": "comparison",
+    "question": "Show doctors with experience_years below 12",
+    "reference": "SELECT * FROM doctors WHERE experience_years < 12",
+    "candidate": "SELECT * FROM doctors WHERE experience_years < 12",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 18,
+    "database": "healthcare",
+    "category": "comparison",
+    "question": "Show doctors with experience_years below 12",
+    "reference": "SELECT * FROM doctors WHERE experience_years < 12",
+    "candidate": "SELECT * FROM doctors WHERE experience_years <= 12",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 19,
+    "database": "healthcare",
+    "category": "aggregation",
+    "question": "Average experience_years of doctors",
+    "reference": "SELECT AVG(experience_years) FROM doctors",
+    "candidate": "SELECT AVG(experience_years) FROM doctors",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 20,
+    "database": "healthcare",
+    "category": "aggregation",
+    "question": "Average experience_years of doctors",
+    "reference": "SELECT AVG(experience_years) FROM doctors",
+    "candidate": "SELECT SUM(experience_years) FROM doctors",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 21,
+    "database": "healthcare",
+    "category": "direction",
+    "question": "Top 2 doctors by experience_years",
+    "reference": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 2",
+    "candidate": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 2",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 22,
+    "database": "healthcare",
+    "category": "direction",
+    "question": "Top 2 doctors by experience_years",
+    "reference": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 2",
+    "candidate": "SELECT * FROM doctors ORDER BY experience_years ASC LIMIT 2",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 23,
+    "database": "healthcare",
+    "category": "limit",
+    "question": "Top 4 doctors by experience_years",
+    "reference": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 4",
+    "candidate": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 4",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 24,
+    "database": "healthcare",
+    "category": "limit",
+    "question": "Top 4 doctors by experience_years",
+    "reference": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 4",
+    "candidate": "SELECT * FROM doctors ORDER BY experience_years DESC LIMIT 3",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 25,
+    "database": "hospital_records",
+    "category": "retrieval",
+    "question": "Show all patients",
+    "reference": "SELECT * FROM patients",
+    "candidate": "SELECT * FROM patients",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 26,
+    "database": "hospital_records",
+    "category": "retrieval",
+    "question": "Show all patients",
+    "reference": "SELECT * FROM patients",
+    "candidate": "SELECT * FROM patients LIMIT 1",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 27,
+    "database": "hospital_records",
+    "category": "missing filter",
+    "question": "Show patients with age above 46",
+    "reference": "SELECT * FROM patients WHERE age > 46",
+    "candidate": "SELECT * FROM patients WHERE age > 46",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 28,
+    "database": "hospital_records",
+    "category": "missing filter",
+    "question": "Show patients with age above 46",
+    "reference": "SELECT * FROM patients WHERE age > 46",
+    "candidate": "SELECT * FROM patients",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 29,
+    "database": "hospital_records",
+    "category": "comparison",
+    "question": "Show patients with age below 46",
+    "reference": "SELECT * FROM patients WHERE age < 46",
+    "candidate": "SELECT * FROM patients WHERE age < 46",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 30,
+    "database": "hospital_records",
+    "category": "comparison",
+    "question": "Show patients with age below 46",
+    "reference": "SELECT * FROM patients WHERE age < 46",
+    "candidate": "SELECT * FROM patients WHERE age <= 46",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 31,
+    "database": "hospital_records",
+    "category": "aggregation",
+    "question": "Average age of patients",
+    "reference": "SELECT AVG(age) FROM patients",
+    "candidate": "SELECT AVG(age) FROM patients",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 32,
+    "database": "hospital_records",
+    "category": "aggregation",
+    "question": "Average age of patients",
+    "reference": "SELECT AVG(age) FROM patients",
+    "candidate": "SELECT SUM(age) FROM patients",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 33,
+    "database": "hospital_records",
+    "category": "direction",
+    "question": "Top 2 patients by age",
+    "reference": "SELECT * FROM patients ORDER BY age DESC LIMIT 2",
+    "candidate": "SELECT * FROM patients ORDER BY age DESC LIMIT 2",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 34,
+    "database": "hospital_records",
+    "category": "direction",
+    "question": "Top 2 patients by age",
+    "reference": "SELECT * FROM patients ORDER BY age DESC LIMIT 2",
+    "candidate": "SELECT * FROM patients ORDER BY age ASC LIMIT 2",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 35,
+    "database": "hospital_records",
+    "category": "limit",
+    "question": "Top 4 patients by age",
+    "reference": "SELECT * FROM patients ORDER BY age DESC LIMIT 4",
+    "candidate": "SELECT * FROM patients ORDER BY age DESC LIMIT 4",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 36,
+    "database": "hospital_records",
+    "category": "limit",
+    "question": "Top 4 patients by age",
+    "reference": "SELECT * FROM patients ORDER BY age DESC LIMIT 4",
+    "candidate": "SELECT * FROM patients ORDER BY age DESC LIMIT 3",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 37,
+    "database": "banking_finance",
+    "category": "retrieval",
+    "question": "Show all accounts",
+    "reference": "SELECT * FROM accounts",
+    "candidate": "SELECT * FROM accounts",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 38,
+    "database": "banking_finance",
+    "category": "retrieval",
+    "question": "Show all accounts",
+    "reference": "SELECT * FROM accounts",
+    "candidate": "SELECT * FROM accounts LIMIT 1",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 39,
+    "database": "banking_finance",
+    "category": "missing filter",
+    "question": "Show accounts with balance above 40000",
+    "reference": "SELECT * FROM accounts WHERE balance > 40000",
+    "candidate": "SELECT * FROM accounts WHERE balance > 40000",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 40,
+    "database": "banking_finance",
+    "category": "missing filter",
+    "question": "Show accounts with balance above 40000",
+    "reference": "SELECT * FROM accounts WHERE balance > 40000",
+    "candidate": "SELECT * FROM accounts",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 41,
+    "database": "banking_finance",
+    "category": "comparison",
+    "question": "Show accounts with balance below 40000",
+    "reference": "SELECT * FROM accounts WHERE balance < 40000",
+    "candidate": "SELECT * FROM accounts WHERE balance < 40000",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 42,
+    "database": "banking_finance",
+    "category": "comparison",
+    "question": "Show accounts with balance below 40000",
+    "reference": "SELECT * FROM accounts WHERE balance < 40000",
+    "candidate": "SELECT * FROM accounts WHERE balance <= 40000",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 43,
+    "database": "banking_finance",
+    "category": "aggregation",
+    "question": "Average balance of accounts",
+    "reference": "SELECT AVG(balance) FROM accounts",
+    "candidate": "SELECT AVG(balance) FROM accounts",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 44,
+    "database": "banking_finance",
+    "category": "aggregation",
+    "question": "Average balance of accounts",
+    "reference": "SELECT AVG(balance) FROM accounts",
+    "candidate": "SELECT SUM(balance) FROM accounts",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 45,
+    "database": "banking_finance",
+    "category": "direction",
+    "question": "Top 2 accounts by balance",
+    "reference": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 2",
+    "candidate": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 2",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 46,
+    "database": "banking_finance",
+    "category": "direction",
+    "question": "Top 2 accounts by balance",
+    "reference": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 2",
+    "candidate": "SELECT * FROM accounts ORDER BY balance ASC LIMIT 2",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 47,
+    "database": "banking_finance",
+    "category": "limit",
+    "question": "Top 4 accounts by balance",
+    "reference": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 4",
+    "candidate": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 4",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 48,
+    "database": "banking_finance",
+    "category": "limit",
+    "question": "Top 4 accounts by balance",
+    "reference": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 4",
+    "candidate": "SELECT * FROM accounts ORDER BY balance DESC LIMIT 3",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 49,
+    "database": "ecommerce_store",
+    "category": "retrieval",
+    "question": "Show all products",
+    "reference": "SELECT * FROM products",
+    "candidate": "SELECT * FROM products",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 50,
+    "database": "ecommerce_store",
+    "category": "retrieval",
+    "question": "Show all products",
+    "reference": "SELECT * FROM products",
+    "candidate": "SELECT * FROM products LIMIT 1",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 51,
+    "database": "ecommerce_store",
+    "category": "missing filter",
+    "question": "Show products with price above 30000",
+    "reference": "SELECT * FROM products WHERE price > 30000",
+    "candidate": "SELECT * FROM products WHERE price > 30000",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 52,
+    "database": "ecommerce_store",
+    "category": "missing filter",
+    "question": "Show products with price above 30000",
+    "reference": "SELECT * FROM products WHERE price > 30000",
+    "candidate": "SELECT * FROM products",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 53,
+    "database": "ecommerce_store",
+    "category": "comparison",
+    "question": "Show products with price below 30000",
+    "reference": "SELECT * FROM products WHERE price < 30000",
+    "candidate": "SELECT * FROM products WHERE price < 30000",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 54,
+    "database": "ecommerce_store",
+    "category": "comparison",
+    "question": "Show products with price below 30000",
+    "reference": "SELECT * FROM products WHERE price < 30000",
+    "candidate": "SELECT * FROM products WHERE price <= 30000",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 55,
+    "database": "ecommerce_store",
+    "category": "aggregation",
+    "question": "Average price of products",
+    "reference": "SELECT AVG(price) FROM products",
+    "candidate": "SELECT AVG(price) FROM products",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 56,
+    "database": "ecommerce_store",
+    "category": "aggregation",
+    "question": "Average price of products",
+    "reference": "SELECT AVG(price) FROM products",
+    "candidate": "SELECT SUM(price) FROM products",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 57,
+    "database": "ecommerce_store",
+    "category": "direction",
+    "question": "Top 2 products by price",
+    "reference": "SELECT * FROM products ORDER BY price DESC LIMIT 2",
+    "candidate": "SELECT * FROM products ORDER BY price DESC LIMIT 2",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 58,
+    "database": "ecommerce_store",
+    "category": "direction",
+    "question": "Top 2 products by price",
+    "reference": "SELECT * FROM products ORDER BY price DESC LIMIT 2",
+    "candidate": "SELECT * FROM products ORDER BY price ASC LIMIT 2",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 59,
+    "database": "ecommerce_store",
+    "category": "limit",
+    "question": "Top 4 products by price",
+    "reference": "SELECT * FROM products ORDER BY price DESC LIMIT 4",
+    "candidate": "SELECT * FROM products ORDER BY price DESC LIMIT 4",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 60,
+    "database": "ecommerce_store",
+    "category": "limit",
+    "question": "Top 4 products by price",
+    "reference": "SELECT * FROM products ORDER BY price DESC LIMIT 4",
+    "candidate": "SELECT * FROM products ORDER BY price DESC LIMIT 3",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 61,
+    "database": "ecommerce_store",
+    "category": "precision",
+    "question": "Average price of products",
+    "reference": "SELECT AVG(price) FROM products",
+    "candidate": "SELECT AVG(price) FROM products",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 62,
+    "database": "ecommerce_store",
+    "category": "precision",
+    "question": "Average price of products",
+    "reference": "SELECT AVG(price) FROM products",
+    "candidate": "SELECT ROUND(AVG(price), 0) FROM products",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 63,
+    "database": "ecommerce_store",
+    "category": "empty",
+    "question": "Show products with price above 9000000",
+    "reference": "SELECT * FROM products WHERE price > 9000000",
+    "candidate": "SELECT * FROM products WHERE price > 9000000",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 64,
+    "database": "ecommerce_store",
+    "category": "empty",
+    "question": "Show products with price above 9000000",
+    "reference": "SELECT * FROM products WHERE price > 9000000",
+    "candidate": "SELECT * FROM products WHERE price > 90000",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 65,
+    "database": "ecommerce_store",
+    "category": "value",
+    "question": "Show completed orders",
+    "reference": "SELECT * FROM orders WHERE status = 'Completed'",
+    "candidate": "SELECT * FROM orders WHERE status = 'Completed'",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 66,
+    "database": "ecommerce_store",
+    "category": "value",
+    "question": "Show completed orders",
+    "reference": "SELECT * FROM orders WHERE status = 'Completed'",
+    "candidate": "SELECT * FROM orders WHERE status = 'Pending'",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 67,
+    "database": "ecommerce_store",
+    "category": "date",
+    "question": "Show orders between 2026-01-01 and 2026-05-31",
+    "reference": "SELECT * FROM orders WHERE order_date BETWEEN '2026-01-01' AND '2026-05-31'",
+    "candidate": "SELECT * FROM orders WHERE order_date BETWEEN '2026-01-01' AND '2026-05-31'",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 68,
+    "database": "ecommerce_store",
+    "category": "date",
+    "question": "Show orders between 2026-01-01 and 2026-05-31",
+    "reference": "SELECT * FROM orders WHERE order_date BETWEEN '2026-01-01' AND '2026-05-31'",
+    "candidate": "SELECT * FROM orders WHERE order_date BETWEEN '2026-01-01' AND '2026-05-30'",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 69,
+    "database": "ecommerce_store",
+    "category": "group",
+    "question": "Count products by category_id",
+    "reference": "SELECT category_id, COUNT(*) FROM products GROUP BY category_id",
+    "candidate": "SELECT category_id, COUNT(*) FROM products GROUP BY category_id",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 70,
+    "database": "ecommerce_store",
+    "category": "group",
+    "question": "Count products by category_id",
+    "reference": "SELECT category_id, COUNT(*) FROM products GROUP BY category_id",
+    "candidate": "SELECT category_id, COUNT(*) FROM products GROUP BY category_id, price",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 71,
+    "database": "ecommerce_store",
+    "category": "join",
+    "question": "Show product names with their category names",
+    "reference": "SELECT p.name,c.category_name AS category FROM products p JOIN categories c ON p.category_id=c.category_id",
+    "candidate": "SELECT p.name,c.category_name AS category FROM products p JOIN categories c ON p.category_id=c.category_id",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 72,
+    "database": "ecommerce_store",
+    "category": "join",
+    "question": "Show product names with their category names",
+    "reference": "SELECT p.name,c.category_name AS category FROM products p JOIN categories c ON p.category_id=c.category_id",
+    "candidate": "SELECT p.name,c.category_name AS category FROM products p JOIN categories c ON p.product_id=c.category_id",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 73,
+    "database": "college_records",
+    "category": "duplicates",
+    "question": "Show distinct city from students",
+    "reference": "SELECT DISTINCT city FROM students",
+    "candidate": "SELECT DISTINCT city FROM students",
+    "error": false,
+    "held_out": false
+  },
+  {
+    "id": 74,
+    "database": "college_records",
+    "category": "duplicates",
+    "question": "Show distinct city from students",
+    "reference": "SELECT DISTINCT city FROM students",
+    "candidate": "SELECT city FROM students",
+    "error": true,
+    "held_out": false
+  },
+  {
+    "id": 75,
+    "database": "college_records",
+    "category": "window",
+    "question": "Show student names and dense rank by descending cgpa",
+    "reference": "SELECT name, DENSE_RANK() OVER (ORDER BY cgpa DESC) AS position FROM students",
+    "candidate": "SELECT name, DENSE_RANK() OVER (ORDER BY cgpa DESC) AS position FROM students",
+    "error": false,
+    "held_out": true
+  },
+  {
+    "id": 76,
+    "database": "college_records",
+    "category": "window",
+    "question": "Show student names and dense rank by descending cgpa",
+    "reference": "SELECT name, DENSE_RANK() OVER (ORDER BY cgpa DESC) AS position FROM students",
+    "candidate": "SELECT name, DENSE_RANK() OVER (ORDER BY cgpa ASC) AS position FROM students",
+    "error": true,
+    "held_out": true
+  },
+  {
+    "id": 77,
+    "database": "college_records",
+    "category": "ambiguous",
+    "question": "Show the best students",
+    "candidate": "SELECT * FROM students ORDER BY cgpa DESC LIMIT 1",
+    "reference": null,
+    "error": null,
+    "held_out": true
+  }
+]

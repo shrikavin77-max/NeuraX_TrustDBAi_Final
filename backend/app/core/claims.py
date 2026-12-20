@@ -5,6 +5,8 @@ claim independently against the database using strictly read-only connections.
 """
 
 import re
+import time
+from app.config import settings
 from typing import Any, Dict, List, Optional
 from sqlalchemy import create_engine, inspect, text
 
@@ -15,37 +17,9 @@ def _open_readonly_connection(db_uri: str):
     conn = engine.connect()
     if db_uri.startswith("sqlite"):
         conn.execute(text("PRAGMA query_only = ON"))
+        deadline = time.monotonic() + settings.query_timeout_seconds
+        conn.connection.driver_connection.set_progress_handler(lambda: time.monotonic() >= deadline, 500)
     return engine, conn
-
-
-def _extract_claim_sentences(answer: str) -> List[str]:
-    """Split an answer into non-empty atomic claim sentences."""
-    if not answer or not answer.strip():
-        return []
-    # Strip markdown bold/italic markers for clean claim text
-    cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", answer)
-    cleaned = re.sub(r"`(.*?)`", r"\1", cleaned)
-    parts = re.split(r"(?<=[.!?])\s+|\n+", cleaned.strip())
-    claims = [p.strip(" -•\t") for p in parts if p and len(p.strip(" -•\t")) > 3]
-    return claims[:8]
-
-
-def _extract_numbers(text_val: str) -> List[float]:
-    nums: List[float] = []
-    for m in re.findall(r"(?<![A-Za-z0-9_])(-?\d+(?:,\d{3})*(?:\.\d+)?)", text_val or ""):
-        try:
-            nums.append(float(m.replace(",", "")))
-        except ValueError:
-            pass
-    return nums
-
-
-def _numbers_match(a: float, b: float, tol: float = 0.05) -> bool:
-    if abs(a - b) <= tol:
-        return True
-    if b != 0 and abs(a - b) / abs(b) <= 0.01:
-        return True
-    return False
 
 
 def _detect_caveats(conn, inspector, sql_query: str, rows: List[Dict[str, Any]], columns: List[str]) -> List[str]:
@@ -215,8 +189,7 @@ class ClaimVerifier:
         generated_answer: str,
         verification_data: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
-        sentences = _extract_claim_sentences(generated_answer)
-        if not sentences:
+        if not generated_answer.strip():
             return []
 
         engine = None
@@ -240,106 +213,19 @@ class ClaimVerifier:
                 except Exception:
                     pass
 
-        # Collect all numeric & string values from returned rows
-        row_numbers: List[float] = []
-        row_strings: List[str] = []
-        for r in rows:
-            for col in columns:
-                val = r.get(col)
-                if isinstance(val, (int, float)) and not isinstance(val, bool):
-                    row_numbers.append(float(val))
-                elif val is not None:
-                    s = str(val).strip()
-                    if s:
-                        row_strings.append(s.lower())
-
-        receipts: List[Dict[str, Any]] = []
-        empty_result = len(rows) == 0
-
-        for sentence in sentences:
-            s_lower = sentence.lower()
-            s_nums = _extract_numbers(sentence)
-
-            # Handle empty result set claims
-            if empty_result:
-                indicates_empty = any(
-                    kw in s_lower
-                    for kw in ("no matching", "0 row", "no record", "not found", "empty", "none found", "zero")
-                )
-                verdict = "SUPPORTED" if indicates_empty else "CONTRADICTED"
-                reason = (
-                    "Verified against empty query result (0 rows)."
-                    if verdict == "SUPPORTED"
-                    else "Answer claims data when query returned 0 rows."
-                )
-                receipts.append({
-                    "claim_text": sentence,
-                    "claim": sentence,
-                    "verdict": verdict,
-                    "receipt_sql": sql_query or "SELECT 0;",
-                    "caveats": caveats,
-                    "reason": reason,
-                    "database_value": 0 if not indicates_empty else None,
-                })
-                continue
-
-            # Check if this is a row-count summary claim (e.g. "Found 7 tutor records matching your query")
-            is_row_count_claim = bool(
-                re.search(
-                    r"\b(?:found|returned|retrieved|showing|are|total(?:\s+of)?)\s+\d+\b|\b\d+\s+(?:row|rows|record|records|result|results|match|matches|item|items|entry|entries|tutor|tutors|student|students|doctor|doctors|patient|patients|product|products|order|orders|branch|branches|account|accounts|loan|loans)\b",
-                    s_lower,
-                )
-            )
-            row_count_matched = is_row_count_claim and any(
-                _numbers_match(n, float(len(rows))) for n in s_nums
-            )
-
-            # Check numeric consistency for this claim
-            matched_nums = []
-            mismatched_nums = []
-            for n in s_nums:
-                if row_count_matched and _numbers_match(n, float(len(rows))):
-                    matched_nums.append(n)
-                elif any(_numbers_match(n, rn) for rn in row_numbers):
-                    matched_nums.append(n)
-                else:
-                    mismatched_nums.append(n)
-
-            # Check entity / string presence
-            has_entity_match = any(
-                rs in s_lower for rs in row_strings if len(rs) >= 2
-            )
-
-            # Determine verdict
-            if mismatched_nums:
-                verdict = "CONTRADICTED"
-                db_val = row_numbers[0] if row_numbers else None
-                reason = f"Value {mismatched_nums[0]:g} not found in database result."
-            elif row_count_matched:
-                verdict = "SUPPORTED"
-                db_val = len(rows)
-                reason = f"Verified row count ({len(rows)} rows returned)."
-            elif matched_nums or has_entity_match:
-                verdict = "SUPPORTED"
-                db_val = matched_nums[0] if matched_nums else None
-                reason = "Matched against database query result."
-            elif verification_data and verification_data.get("grounded") is False:
-                verdict = "CONTRADICTED"
-                db_val = None
-                reason = verification_data.get("reason", "Claim not supported by database evidence.")
-            else:
-                verdict = "UNVERIFIABLE"
-                db_val = None
-                reason = "No direct numeric or entity match in returned columns."
-
-            receipts.append({
-                "claim_text": sentence,
-                "claim": sentence,
-                "verdict": verdict,
-                "receipt_sql": sql_query or "",
-                "caveats": caveats,
-                "reason": reason,
-                "database_value": db_val,
-            })
-
-        return receipts
+        from app.core.answer_verifier import AnswerVerifier
+        verification = verification_data or AnswerVerifier.verify_answer(
+            "", sql_query, columns, rows, len(rows), generated_answer)
+        verdicts = {"GROUNDED": "SUPPORTED", "HALLUCINATED": "CONTRADICTED"}
+        return [{
+            "cells": item.get("cells", []),
+            "scope": "result_set" if item["category"] in ("Row Count Claim", "Zero-Row Guard")
+                     else "cells" if item.get("cells") else "unresolved",
+            "claim_text": item["claim"],
+            "claim": item["claim"],
+            "verdict": verdicts.get(item["status"], "UNVERIFIABLE"),
+            "receipt_sql": sql_query,
+            "caveats": caveats,
+            "reason": item.get("flag", verification.get("reason")),
+            "database_value": item.get("database_value"),
+        } for item in verification["claims_breakdown"]]

@@ -1,83 +1,57 @@
-"""
-SQL Query Validator & Security Sandbox
-Ensures queries are strictly read-only, protects against SQL injection,
-prevents destructive DDL/DML statements, and enforces limits.
-"""
-
+"""Read-only SQL policy shared by API and execution paths."""
 import re
-import sqlparse
-from typing import Tuple, Optional
+import sqlglot
+from sqlglot import exp
+from sqlglot.optimizer.scope import traverse_scope
+from app.config import settings
 
-# Forbidden DDL/DML and administrative SQL commands
-FORBIDDEN_KEYWORDS = {
-    "DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "TRUNCATE",
-    "CREATE", "REPLACE", "EXEC", "EXECUTE", "GRANT", "REVOKE",
-    "ATTACH", "DETACH", "VACUUM", "PRAGMA", "REINDEX", "FLUSH",
-    "SHUTDOWN", "LOCK", "UNLOCK", "KILL", "CALL", "INTO", "MERGE"
-}
+UNSAFE = {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer",
+          "eval", "shell", "sqlite_compileoption_get", "sqlite_compileoption_used",
+          "sqlite_source_id", "sqlite_version", "pg_sleep", "sleep", "load_file",
+          "pg_read_file", "randomblob", "zeroblob"}
 
-ALLOWED_START_KEYWORDS = {"SELECT", "WITH", "EXPLAIN"}
 
 class QueryValidationError(Exception):
-    """Raised when a SQL query violates security or syntax rules."""
-    pass
+    def __init__(self, message, code="INVALID_QUERY", status=400):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
 
 class QueryValidator:
     @staticmethod
-    def sanitize_and_validate(raw_sql: str, default_limit: int = 100) -> Tuple[bool, str, Optional[str]]:
-        """
-        Validates and sanitizes a SQL query.
-        Returns:
-            (is_valid: bool, sanitized_sql: str, error_message: Optional[str])
-        """
-        if not raw_sql or not raw_sql.strip():
-            return False, "", "Empty SQL query provided."
+    def sanitize_and_validate(raw_sql, default_limit=None, tables=None, dialect="sqlite"):
+        def reject(reason):
+            return False, "", "Security Violation: " + reason
 
-        # Remove markdown code blocks if present
-        clean_sql = raw_sql.strip()
-        clean_sql = re.sub(r"^```(?:sql)?\s*", "", clean_sql, flags=re.IGNORECASE)
-        clean_sql = re.sub(r"\s*```$", "", clean_sql)
-        clean_sql = clean_sql.strip()
-
-        # Parse statements using sqlparse
-        parsed = sqlparse.parse(clean_sql)
-        if not parsed:
-            return False, "", "Could not parse SQL query."
-
-        # Reject multiple statements (prevent SQL injection chaining)
-        valid_statements = [stmt for stmt in parsed if str(stmt).strip() and str(stmt).strip() != ';']
-        if len(valid_statements) > 1:
-            return False, "", "Security Violation: Multiple SQL statements are not permitted in a single query."
-
-        statement = valid_statements[0]
-        stmt_str = str(statement).strip().rstrip(';')
-
-        # Check the first significant token
-        first_token = statement.get_type().upper()
-        tokens = [t.value.upper() for t in statement.flatten() if not t.is_whitespace and t.value not in (',', ';', '(', ')')]
-        
-        if not tokens:
-            return False, "", "Invalid SQL query: No tokens found."
-
-        first_word = tokens[0]
-        if first_word not in ALLOWED_START_KEYWORDS and first_token not in ALLOWED_START_KEYWORDS:
-            return False, "", f"Security Violation: Only read-only queries (SELECT) are permitted. Received command starting with '{first_word}'."
-
-        # Check for forbidden keywords anywhere in the query
-        for token in tokens:
-            if token in FORBIDDEN_KEYWORDS:
-                return False, "", f"Security Violation: Destructive or unauthorized keyword '{token}' detected. Only read-only operations are allowed."
-
-        # Check for INTO keyword in SELECT INTO pattern
-        if "INTO" in tokens:
-            return False, "", "Security Violation: 'SELECT INTO' table creation is not permitted."
-
-        # Ensure a reasonable LIMIT exists if not an aggregate or already limited
-        has_limit = any(t == "LIMIT" for t in tokens)
-        has_aggregate = any(t in {"COUNT", "SUM", "AVG", "MIN", "MAX"} for t in tokens)
-        
-        final_sql = stmt_str
-        if not has_limit and not (has_aggregate and "GROUP" not in tokens):
-            final_sql = f"{final_sql} LIMIT {default_limit}"
-
-        return True, final_sql, None
+        try:
+            sql = re.sub(r"^```(?:sql)?\s*|\s*```$", "", (raw_sql or "").strip(), flags=re.I)
+            statements = [s for s in sqlglot.parse(sql, read=dialect) if s is not None]
+            if len(statements) > 1:
+                return reject("Multiple SQL statements are not permitted.")
+            if not statements or not isinstance(statements[0], (exp.Select, exp.SetOperation)):
+                return reject("Only SELECT queries are permitted.")
+            tree = statements[0]
+            if tree.find(exp.DML, exp.DDL, exp.Into, exp.Command, exp.Lock, exp.Pragma):
+                return reject("Only read-only expressions are permitted.")
+            for func in tree.find_all(exp.Func):
+                name = func.name if isinstance(func, exp.Anonymous) else func.sql_name()
+                if name.strip('"[]' + chr(96)).lower() in UNSAFE:
+                    return reject("Function is restricted.")
+            for table in tree.find_all(exp.Table):
+                if (table.db or table.catalog or not isinstance(table.this, exp.Identifier)
+                        or table.name.lower().startswith(("sqlite_", "pragma_", "pg_", "information_schema"))):
+                    return reject("Restricted table or schema.")
+            if tables is not None:
+                allowed = {t.casefold() for t in tables}
+                for scope in traverse_scope(tree):
+                    for _, source in scope.selected_sources.values():
+                        if isinstance(source, exp.Table) and source.name.casefold() not in allowed:
+                            return reject("Unknown table.")
+            cap = max(1, int(settings.max_query_rows if default_limit is None else default_limit))
+            limit = tree.args.get("limit")
+            if limit and isinstance(limit.expression, exp.Literal) and limit.expression.is_int:
+                cap = min(cap, int(limit.expression.this))
+            return True, tree.limit(cap).sql(dialect=dialect, comments=False, unsupported_level=sqlglot.ErrorLevel.RAISE), None
+        except Exception:
+            return reject("Invalid or unsupported SQL.")

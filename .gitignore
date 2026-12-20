@@ -48,3 +48,12 @@ backend/uploads/*
 *.swo
 .DS_Store
 Thumbs.db
+
+node_modules/
+
+# Repeated browser runs save local export fixtures separately from the review gallery.
+docs/royal/regression/
+
+# Local database and release backups
+demo-backup/
+

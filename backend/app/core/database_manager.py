@@ -8,6 +8,9 @@ import re
 import time
 import sqlite3
 import csv
+import uuid
+from app.config import settings
+from app.core.query_validator import QueryValidator, QueryValidationError
 from typing import Dict, Any, List, Optional
 from pathlib import Path
 from sqlalchemy import create_engine, text, inspect, event
@@ -24,45 +27,8 @@ class DatabaseManager:
         ecommerce_path = SAMPLE_DATA_DIR / "ecommerce_store.db"
         healthcare_path = SAMPLE_DATA_DIR / "healthcare.db"
 
-        # Ensure college_records has current 10-column sections table
-        if college_path.exists():
-            try:
-                conn = sqlite3.connect(college_path)
-                cur = conn.cursor()
-                cur.execute("PRAGMA table_info(sections)")
-                cols = [r[1] for r in cur.fetchall()]
-                conn.close()
-                if "os_faculty" not in cols or "java_faculty" not in cols or "avg_pass_pct" not in cols:
-                    from app.sample_data.init_databases import init_college_db
-                    init_college_db()
-            except Exception:
-                pass
-        else:
-            from app.sample_data.init_databases import init_college_db
-            init_college_db()
-
-        # Ensure ecommerce_store has 2026 flagship models and INR pricing
-        if ecommerce_path.exists():
-            try:
-                conn = sqlite3.connect(ecommerce_path)
-                cur = conn.cursor()
-                cur.execute("SELECT name, price FROM products WHERE product_id = 1")
-                p_row = cur.fetchone()
-                cur.execute("PRAGMA table_info(customers)")
-                cust_cols = [r[1] for r in cur.fetchall()]
-                conn.close()
-                if not p_row or "2026" not in p_row[0] or p_row[1] < 10000 or "total_spent" not in cust_cols:
-                    from app.sample_data.init_databases import init_ecommerce_db
-                    init_ecommerce_db()
-            except Exception:
-                pass
-        else:
-            from app.sample_data.init_databases import init_ecommerce_db
-            init_ecommerce_db()
-
-        if not healthcare_path.exists():
-            from app.sample_data.init_databases import init_healthcare_db
-            init_healthcare_db()
+        from app.sample_data.init_databases import init_all
+        init_all()
 
         self.databases["college_records"] = {
             "id": "college_records",
@@ -121,6 +87,8 @@ class DatabaseManager:
         if UPLOAD_DIR.exists():
             seen_clean_names = set()
             for db_file in sorted(UPLOAD_DIR.glob("*.db"), key=os.path.getmtime, reverse=True):
+                if db_file.resolve().parent != UPLOAD_DIR.resolve():
+                    continue
                 db_id = db_file.stem
                 if db_id not in self.databases:
                     clean_name = re.sub(r"^csv_\d+_", "", db_id).replace("_", " ").title()
@@ -183,7 +151,7 @@ class DatabaseManager:
     def import_csv_to_sqlite(self, csv_file_path: str, table_name: str, db_name: Optional[str] = None) -> str:
         """Import a CSV file into a dedicated SQLite database with automatic type inference and return db_id."""
         clean_table_name = "".join([c if c.isalnum() else "_" for c in table_name]).strip("_") or "dataset"
-        db_id = f"csv_{int(time.time())}_{clean_table_name.lower()}"
+        db_id = f"csv_{uuid.uuid4().int}_{clean_table_name.lower()[:64]}"
         sqlite_file = UPLOAD_DIR / f"{db_id}.db"
         
         with open(csv_file_path, mode='r', encoding='utf-8-sig') as f:
@@ -264,11 +232,6 @@ class DatabaseManager:
             conn.commit()
             conn.close()
 
-        # Remove any prior registered database with the same clean table name to avoid duplicates
-        for existing_id in list(self.databases.keys()):
-            if existing_id.startswith("csv_") and existing_id.endswith(f"_{clean_table_name.lower()}"):
-                del self.databases[existing_id]
-
         self.register_custom_sqlite(
             db_id=db_id,
             name=f"CSV: {table_name}",
@@ -283,7 +246,12 @@ class DatabaseManager:
         if db_id not in self.databases:
             raise ValueError(f"Database '{db_id}' not found.")
         db_info = self.databases[db_id]
-        engine = create_engine(db_info["uri"])
+        if db_info["type"] == "sqlite":
+            uri = Path(db_info["file_path"]).resolve().as_uri() + "?mode=ro"
+            engine = create_engine("sqlite://", creator=lambda: sqlite3.connect(
+                uri, uri=True, timeout=settings.query_timeout_seconds))
+        else:
+            engine = create_engine(db_info["uri"])
         if engine.dialect.name == "sqlite":
             # SQLite query_only is enforced by the database engine itself, not
             # merely by SQL text inspection. It applies to every pooled
@@ -391,14 +359,45 @@ class DatabaseManager:
 
         try:
             with engine.connect() as conn:
-                if self.databases[db_id].get("type") == "sqlite":
-                    conn.execute(text("PRAGMA query_only = ON"))
-                result = conn.execute(text(sql_query))
+                dialect = engine.dialect.name
+                tables = inspect(conn).get_table_names()
+                valid, sql_query, error = QueryValidator.sanitize_and_validate(
+                    sql_query, tables=tables, dialect="postgres" if dialect == "postgresql" else dialect)
+                if not valid:
+                    raise QueryValidationError(error)
+                if dialect == "sqlite":
+                    from app.core.query_validator import UNSAFE
+                    raw = conn.connection.driver_connection
+                    deadline = start_time + settings.query_timeout_seconds
+
+                    def authorize(action, arg, function, database, source):
+                        if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
+                            return sqlite3.SQLITE_OK
+                        if action == sqlite3.SQLITE_READ and arg in tables and (
+                                database == "main" or (database is None and function == "")):
+                            return sqlite3.SQLITE_OK
+                        if action == sqlite3.SQLITE_FUNCTION and function.lower() not in UNSAFE:
+                            return sqlite3.SQLITE_OK
+                        return sqlite3.SQLITE_DENY
+
+                    raw.execute("PRAGMA trusted_schema=OFF")
+                    raw.set_authorizer(authorize)
+                    raw.set_progress_handler(lambda: time.perf_counter() >= deadline, 500)
+                elif dialect == "postgresql":
+                    conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+                    conn.exec_driver_sql(f"SET LOCAL statement_timeout = {int(settings.query_timeout_seconds * 1000)}")
+                elif dialect == "mysql":
+                    conn.exec_driver_sql(f"SET SESSION MAX_EXECUTION_TIME = {int(settings.query_timeout_seconds * 1000)}")
+                    conn.exec_driver_sql("START TRANSACTION READ ONLY")
+                result = conn.exec_driver_sql(sql_query)
                 columns = list(result.keys())
-                rows_raw = result.fetchall()
-                
-                # Convert rows to serializable dicts
-                rows = [dict(zip(columns, row)) for row in rows_raw]
+                rows = [dict(zip(columns, row)) for row in result.fetchmany(settings.max_query_rows)]
+        except QueryValidationError:
+            raise
+        except Exception:
+            if time.perf_counter() - start_time >= settings.query_timeout_seconds:
+                raise QueryValidationError("Query deadline exceeded.", "QUERY_TIMEOUT", 408) from None
+            raise QueryValidationError("Query could not be executed.", "EXECUTION_FAILED") from None
         finally:
             engine.dispose()
             

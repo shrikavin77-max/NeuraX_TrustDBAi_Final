@@ -14,7 +14,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 def init_college_db():
     db_path = os.path.join(BASE_DIR, "college_records.db")
     if os.path.exists(db_path):
-        os.remove(db_path)
+        return
     
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
@@ -196,9 +196,9 @@ def init_college_db():
 
     # Seed Attendance (deterministic: Arun 96%, Divya 94%, Karthik 91%, with low attendance < 75% for 117, 119, 115)
     attendance_map = {
-        101: (60, 58, 96.0),  # Arun
-        102: (60, 56, 94.0),  # Divya
-        103: (60, 55, 91.0),  # Karthik
+        101: (100, 96, 96.0),  # Arun
+        102: (100, 94, 94.0),  # Divya
+        103: (100, 91, 91.0),  # Karthik
         104: (60, 53, 88.33), # Meena
         105: (60, 52, 86.67), # Rohit
         106: (60, 51, 85.0),  # Priya
@@ -229,7 +229,7 @@ def init_college_db():
 def init_ecommerce_db():
     db_path = os.path.join(BASE_DIR, "ecommerce_store.db")
     if os.path.exists(db_path):
-        os.remove(db_path)
+        return
     
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
@@ -355,7 +355,7 @@ def init_ecommerce_db():
 def init_healthcare_db():
     db_path = os.path.join(BASE_DIR, "healthcare.db")
     if os.path.exists(db_path):
-        os.remove(db_path)
+        return
     
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
@@ -468,7 +468,7 @@ def init_healthcare_db():
 def init_hospital_records_db():
     db_path = os.path.join(BASE_DIR, "hospital_records.db")
     if os.path.exists(db_path):
-        os.remove(db_path)
+        return
     
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
@@ -574,7 +574,7 @@ def init_hospital_records_db():
 def init_banking_finance_db():
     db_path = os.path.join(BASE_DIR, "banking_finance.db")
     if os.path.exists(db_path):
-        os.remove(db_path)
+        return
     
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()

@@ -24,8 +24,10 @@ class AppSettings(BaseModel):
     model_name: str = os.getenv("MODEL_NAME", "gemini-2.5-flash")
     
     # Execution & Safety
-    max_query_rows: int = 100
-    query_timeout_seconds: int = 10
+    max_query_rows: int = max(1, int(os.getenv("MAX_QUERY_ROWS", "100")))
+    query_timeout_seconds: float = max(0.001, float(os.getenv("QUERY_TIMEOUT_SECONDS", "10")))
+    repair_attempts: int = max(1, min(3, int(os.getenv("AUTOHEAL_ATTEMPTS","2"))))
+    repair_timeout_seconds: float = max(0.01, min(5.0, float(os.getenv("AUTOHEAL_TIMEOUT_SECONDS","1"))))
     enforce_read_only: bool = True
     
     # Active Database

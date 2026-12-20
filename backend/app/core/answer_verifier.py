@@ -44,7 +44,7 @@ class AnswerVerifier:
             exec_time = round((time.perf_counter() - start_time) * 1000, 2)
             status = "VERIFIED" if is_valid_empty else "UNVERIFIED"
             final_empty_score = 96 if is_valid_empty else 15
-            risk_score = 0 if is_valid_empty else 95
+            risk_score = 100 - final_empty_score
             risk_level = "MINIMAL" if is_valid_empty else "CRITICAL"
             return {
                 "grounded": is_valid_empty,
@@ -64,10 +64,10 @@ class AnswerVerifier:
                     }
                 ],
                 "checks": {
-                    "empty_result_check": {"passed": is_valid_empty, "score": final_empty_score},
-                    "numeric_consistency": {"passed": is_valid_empty, "score": final_empty_score},
-                    "entity_consistency": {"passed": is_valid_empty, "score": final_empty_score},
-                    "claim_grounding": {"passed": is_valid_empty, "score": final_empty_score},
+                    "empty_result_check": {"status": "PASSED" if is_valid_empty else "FAILED", "passed": is_valid_empty, "score": final_empty_score},
+                    **{name: {"status": "SKIPPED"} for name in (
+                        "numeric_consistency", "entity_consistency", "claim_grounding",
+                        "aggregate_consistency", "semantic_verification", "row_attribution")},
                     "layer_used": "deterministic_empty_guard"
                 }
             }
@@ -75,8 +75,24 @@ class AnswerVerifier:
         # 2. Check Numeric Consistency
         numeric_res = AnswerVerifier._check_numeric_consistency(rows, columns, clean_answer, user_query)
 
+        # A single direct SQL aggregate has a column label, not a named subject.
+        scalar = False
+        if len(columns) == len(rows) == 1:
+            label = columns[0]
+            value = rows[0].get(label)
+            if (isinstance(value, (int, float))
+                    and re.fullmatch(r'(AVG|COUNT|MIN|MAX|SUM)\(["\w.*]+\)', label, re.I)
+                    and re.match(r"SELECT\s+" + re.escape(label) + r"\s+FROM\b", sql_query, re.I)):
+                from app.core.summarizer import format_metric_value
+                displayed = format_metric_value(label, value)
+                scalar = clean_answer == f"The {label.replace('_', ' ').title()} is **{displayed}**."
+
         # 3. Check Entity & Name Consistency
         entity_res = AnswerVerifier._check_entity_consistency(rows, columns, clean_answer, user_query)
+
+        if scalar:
+            entity_res = {"passed": True, "score": 100, "unmatched_entities": [],
+                          "details": "The only label is the returned aggregate expression."}
 
         # 4. Check Unsupported Claims & Extraneous Superlatives
         claim_res = AnswerVerifier._check_unsupported_claims(user_query, rows, columns, clean_answer)
@@ -101,29 +117,23 @@ class AnswerVerifier:
             alignment_res=alignment_res, rows=rows, columns=columns
         )
 
-        # If a sentence cannot be tied to evidence at claim level, do not label
-        # the whole answer VERIFIED merely because coarse checks found no mismatch.
-        has_unverified_claim = any(
-            claim.get("status") == "UNVERIFIED" for claim in claims_breakdown
-        )
-        if has_unverified_claim and is_grounded:
-            is_grounded = False
-            score = min(score, 75)
-            status = AnswerVerifier._score_to_status(score)
-            reason = (
-                "Some claims lack a direct evidence link; human review is required. "
-                + reason
-            )
+        if scalar and is_grounded:
+            claims_breakdown = [{"claim": clean_answer, "database_value": value,
+                "cells": [{"row": 0, "column": label}], "category": "Scalar aggregate", "status": "GROUNDED",
+                "flag": "Exact returned aggregate label and value.", "confidence": 100}]
 
-        hallucination_risk_pct = max(0, min(100, 100 - score))
-        if hallucination_risk_pct <= 10:
-            hallucination_risk_level = "MINIMAL"
-        elif hallucination_risk_pct <= 35:
-            hallucination_risk_level = "LOW"
-        elif hallucination_risk_pct <= 65:
-            hallucination_risk_level = "ELEVATED"
-        else:
-            hallucination_risk_level = "CRITICAL"
+        failed = [c for c in claims_breakdown if c["status"] != "GROUNDED"]
+        if not claims_breakdown:
+            is_grounded = False
+            score = min(score, 65)
+            status = AnswerVerifier._score_to_status(score)
+            reason = "No verifiable claim was found."
+        if failed:
+            contradicted = next((c for c in failed if c["status"] == "HALLUCINATED"), None)
+            is_grounded = False
+            score = min(score, 35 if contradicted else 65)
+            status = AnswerVerifier._score_to_status(score)
+            reason = (contradicted or failed[0])["flag"]
 
         checks_payload = {
             "zero_row_barrier": {"passed": True, "score": 100},
@@ -135,6 +145,11 @@ class AnswerVerifier:
             "layer_used": "deterministic_fast_path"
         }
 
+        checks_payload["row_attribution"] = {"passed": bool(claims_breakdown) and not failed}
+        for check in checks_payload.values():
+            if isinstance(check, dict):
+                check["status"] = "PASSED" if check.get("passed") else "FAILED"
+        checks_payload["semantic_verification"] = {"status": "SKIPPED"}
         # 7. Semantic LLM Verification (Slow Path for ambiguous / needs review cases when LLM is active)
         if (score < 80 or not is_grounded) and provider == "gemini" and api_key:
             try:
@@ -148,17 +163,19 @@ class AnswerVerifier:
                     api_key=api_key,
                     model_name=model_name
                 )
-                if semantic_res:
-                    # Semantic verifier can lower the score or confirm violation, but cannot convert an invalid deterministic check into VERIFIED
-                    if not semantic_res.get("grounded", True):
-                        is_grounded = False
-                        score = min(score, semantic_res.get("reliability_score", 30))
-                        status = AnswerVerifier._score_to_status(score)
-                        reason = semantic_res.get("reason", reason)
-                    checks_payload["semantic_verification"] = semantic_res
-                    checks_payload["layer_used"] = "hybrid_semantic_verified"
+                if not semantic_res or not isinstance(semantic_res.get("grounded"), bool):
+                    raise ValueError("Invalid auditor response")
+                semantic_res["status"] = "PASSED" if semantic_res["grounded"] else "FAILED"
+                # Semantic verifier can lower the score or confirm violation, but cannot convert an invalid deterministic check into VERIFIED
+                if not semantic_res.get("grounded", True):
+                    is_grounded = False
+                    score = min(score, 35, max(0, int(semantic_res.get("reliability_score", 30))))
+                    status = AnswerVerifier._score_to_status(score)
+                    reason = semantic_res.get("reason", reason)
+                checks_payload["semantic_verification"] = semantic_res
+                checks_payload["layer_used"] = "hybrid_semantic"
             except Exception:
-                pass  # Keep deterministic results on semantic failure
+                checks_payload["semantic_verification"] = {"status": "UNAVAILABLE"}
 
         # Recompute risk after the optional semantic auditor has had a chance to
         # lower the reliability score. Previously this value could be stale.
@@ -206,7 +223,7 @@ class AnswerVerifier:
             claims.append({
                 "claim": f"Requested attribute '{missing_attr}'",
                 "category": "Query-Answer Alignment",
-                "status": "HALLUCINATED",
+                "status": "UNVERIFIED",
                 "flag": alignment_res.get("details", f"Attribute '{missing_attr}' was not found in database columns"),
                 "confidence": 20
             })
@@ -240,11 +257,16 @@ class AnswerVerifier:
 
             # 1. Type 1: Check for row count claims (e.g. "Found 7 records", "7 matching records")
             rc_match = re.search(r'\b(?:found|returned|retrieved|showing|total\s+of)?\s*(\d+)\s*(?:matching\s+|total\s+)?(?:records?|rows?|students?|results?|items?|tutors?|faculty|doctors?|orders?|customers?|products?|entries|courses?|departments?)\b', s_low)
-            if rc_match:
+            count_column = any("count" in c.lower().split("_") for c in columns)
+            explicit_total = re.search(r"\b(?:records?|rows?|results?)\b", s_low)
+            if (rc_match and (explicit_total or not count_column)
+                    and len(AnswerVerifier._extract_numbers(s)) == 1
+                    and not any(u in s_low for u in unsupported)):
                 claimed_cnt = int(rc_match.group(1))
                 if claimed_cnt == row_count:
                     claims.append({
                         "claim": s,
+                        "database_value": row_count,
                         "category": "Row Count Claim",
                         "status": "GROUNDED",
                         "flag": f"Row count ({row_count}) verified against database rows",
@@ -254,9 +276,10 @@ class AnswerVerifier:
                 else:
                     claims.append({
                         "claim": s,
+                        "database_value": row_count,
                         "category": "Row Count Claim",
                         "status": "HALLUCINATED",
-                        "flag": f"Row count mismatch: claims {claimed_cnt} but database returned {row_count}",
+                        "flag": f"Answer claims {claimed_cnt} records but the database returned {row_count}",
                         "confidence": 20
                     })
                     continue
@@ -267,7 +290,7 @@ class AnswerVerifier:
                 claims.append({
                     "claim": s,
                     "category": "Unsupported Qualitative Claim",
-                    "status": "HALLUCINATED",
+                    "status": "UNVERIFIED",
                     "flag": f"Unproven claim: '{found_unsupported[0]}'",
                     "confidence": 35
                 })
@@ -279,22 +302,9 @@ class AnswerVerifier:
                 claims.append({
                     "claim": s,
                     "category": "Entity Grounding",
-                    "status": "HALLUCINATED",
+                    "status": "UNVERIFIED",
                     "flag": f"Entity '{found_ent[0]}' not in database records",
                     "confidence": 25
-                })
-                continue
-
-            # 4. Type 2: Check for unmatched numbers
-            s_nums = AnswerVerifier._extract_numbers(s)
-            found_bad_num = [n for n in s_nums if n in unmatched_nums]
-            if found_bad_num:
-                claims.append({
-                    "claim": s,
-                    "category": "Numeric Precision",
-                    "status": "HALLUCINATED",
-                    "flag": f"Number '{found_bad_num[0]}' mismatch with database rows",
-                    "confidence": 30
                 })
                 continue
 
@@ -303,9 +313,13 @@ class AnswerVerifier:
             attribution = AnswerVerifier._check_claim_row_attribution(
                 s, rows or [], columns or []
             )
+            if attribution["passed"] and set(AnswerVerifier._extract_numbers(s)) & unmatched_nums:
+                attribution = {"passed": False, "details": "Numeric mismatch with returned evidence."}
             if attribution["passed"]:
                 claims.append({
                     "claim": s,
+                    "database_value": attribution.get("database_value"),
+                    "cells": attribution.get("cells", []),
                     "category": "Subject-Value Attribution",
                     "status": "GROUNDED",
                     "flag": attribution["details"],
@@ -315,7 +329,9 @@ class AnswerVerifier:
                 claims.append({
                     "claim": s,
                     "category": "Insufficient Claim-Level Evidence",
-                    "status": "UNVERIFIED",
+                    "database_value": attribution.get("database_value"),
+                    "cells": attribution.get("cells", []),
+                    "status": "HALLUCINATED" if attribution.get("contradicted") else "UNVERIFIED",
                     "flag": attribution["details"],
                     "confidence": 50
                 })
@@ -338,13 +354,7 @@ class AnswerVerifier:
             return {"passed": False, "details": "No database rows are available as evidence."}
 
         clean_sentence = re.sub(r'[*_]', '', sentence)
-        entity_columns = [
-            c for c in columns
-            if any(k in c.lower() for k in ("name", "student", "doctor", "product", "customer", "tutor", "faculty", "section", "department", "dept"))
-        ]
-        if not entity_columns:
-            return {"passed": False, "details": "No recognised entity column is available for claim attribution."}
-
+        entity_columns = [c for c in columns if any(isinstance(r.get(c), str) for r in rows)]
         entities = []
         for row_index, row in enumerate(rows):
             for column in entity_columns:
@@ -363,13 +373,17 @@ class AnswerVerifier:
         numeric_sentence = re.sub(r'(?<=\d),(?=\d)', '', numeric_sentence)
         entity_hits = []
         for entity, row_index in entities:
-            for match in re.finditer(re.escape(entity), numeric_sentence, flags=re.IGNORECASE):
+            for match in re.finditer(r"(?<!\w)" + re.escape(entity) + r"(?!\w)", numeric_sentence, flags=re.IGNORECASE):
                 entity_hits.append((match.start(), match.end(), entity, row_index))
 
         if not entity_hits:
             return {"passed": False, "details": "No database entity could be linked to this claim."}
 
         entity_hits.sort(key=lambda item: item[0])
+        # A ranked list count describes the rows, not the first subject's value.
+        ranked = re.match(r"^The top (\d+) students are ", numeric_sentence, re.I)
+        if ranked and int(ranked[1]) == len(rows) and [hit[3] for hit in entity_hits] == list(range(len(rows))):
+            numeric_sentence = re.sub(r"\),\s+(?:and\s+)?", ") and ", numeric_sentence[ranked.end():])
         numeric_pattern = r'(?<![A-Za-z0-9_])[-+]?(?:\d+(?:\.\d+)?|\.\d+)%?(?![A-Za-z0-9_])'
         number_hits = [
             (m.start(), m.end(), float(m.group(0).rstrip("%")))
@@ -391,16 +405,18 @@ class AnswerVerifier:
             # Split coordinated clauses before attribution. Pure character
             # proximity is unsafe: in "Arun 9.85 and Divya 9.62", 9.85 is
             # physically closer to the following name but belongs to Arun.
-            clauses = re.split(
+            # Preserve conjunctions inside names such as "Research and Development".
+            clauses = [numeric_sentence] if len(number_hits) == 1 else re.split(
                 r'\s+\b(?:and|while|whereas|but)\b\s+',
                 numeric_sentence,
                 flags=re.IGNORECASE
             )
+            linked = set()
             attributed_numbers = 0
             for clause in clauses:
                 clause_entities = []
                 for entity, row_index in entities:
-                    if re.search(re.escape(entity), clause, flags=re.IGNORECASE):
+                    if re.search(r"(?<!\w)" + re.escape(entity) + r"(?!\w)", clause, flags=re.IGNORECASE):
                         clause_entities.append((entity, row_index))
                 clause_numbers = [
                     float(m.group(0).rstrip("%"))
@@ -430,12 +446,58 @@ class AnswerVerifier:
                     }
                 row_index = next(iter(clause_rows))
                 entity = clause_entities[0][0]
+                row = rows[row_index]
+                for key, text_value in row.items():
+                    if isinstance(text_value, str) and any(
+                        text_value.strip().casefold() == name.casefold() for name, _ in clause_entities
+                    ):
+                        linked.add((row_index, key))
+                attributes = []
+                for col, value in row.items():
+                    if isinstance(value, str):
+                        continue
+                    label = re.sub(r"_(percentage|percent|pct|inr|usd)$", "", col.lower())
+                    if re.search(r"\b" + re.escape(label).replace("_", r"[ _]") + r"\b", clause, re.I):
+                        attributes.append(col)
+                if len(attributes) == 1 and len(clause_numbers) > 1:
+                    # Exclude model numbers embedded in matched product names.
+                    remaining = clause
+                    for label, _ in clause_entities:
+                        remaining = re.sub(re.escape(label), "", remaining, flags=re.I)
+                    measures = [float(m.group().rstrip("%")) for m in re.finditer(numeric_pattern, remaining)]
+                    if len(measures) != 1:
+                        return {"passed": False, "details": "Ambiguous numeric attribution."}
+                    attributed_numbers += len(clause_numbers) - 1
+                    clause_numbers = measures
+                if len(attributes) == 1 and len(clause_numbers) == 1:
+                    col = attributes[0]
+                    actual = row[col]
+                    linked.add((row_index, col))
+                    if actual is None:
+                        return {"passed": False, "details": f"No value returned for {col}."}
+                    if abs(clause_numbers[0] - actual) > 1e-8:
+                        return {"passed": False, "contradicted": True, "database_value": actual,
+                                "cells": [{"row": r, "column": k} for r,k in sorted(linked)],
+                                "details": f"Numeric mismatch for {entity}: {col} is {actual}, not {clause_numbers[0]:g}."}
+                elif not attributes and re.search(
+                    r"\bhas\s+(?:an?\s+)?[a-z]+\s+of\s+\d|\bhas\s+\d+(?:\.\d+)?%?\s+[a-z]+\s*[.!?]?$",
+                    clause, re.I
+                ) and not any("count" in c.lower().split("_") for c in columns):
+                    return {"passed": False, "details": "Claim attribute is absent from the returned columns."}
+                elif len(attributes) > 1:
+                    return {"passed": False, "details": "Multiple attributes require separate evidence."}
                 for number_value in clause_numbers:
                     if not any(abs(number_value - value) < 0.01 for value in row_values[row_index]):
                         return {
                             "passed": False,
+                            "contradicted": bool(attributes),
                             "details": f"Value {number_value:g} is not present in the same database row as '{entity}'."
                         }
+                    if not attributes:
+                        matches = [key for key, value in row.items()
+                                   if isinstance(value, (int, float)) and abs(number_value-value)<0.01]
+                        if len(matches)==1:
+                            linked.add((row_index, matches[0]))
                     attributed_numbers += 1
 
             if attributed_numbers != len(number_hits):
@@ -445,6 +507,8 @@ class AnswerVerifier:
                 }
             return {
                 "passed": True,
+                "cells": [{"row": r, "column": k} for r,k in sorted(linked)],
+                "database_value": number_hits[0][2] if len(number_hits) == 1 else None,
                 "details": "Each numeric assertion is linked to the database row named in its claim clause."
             }
 
@@ -469,6 +533,7 @@ class AnswerVerifier:
         if len(row_text_hits) == 1:
             return {
                 "passed": True,
+                "cells": [{"row": r, "column": k} for r,keys in row_text_hits.items() for k in sorted(keys)],
                 "details": "Multiple text attributes in the claim match the same database row."
             }
         return {
@@ -775,13 +840,7 @@ class AnswerVerifier:
                 detected_claims.append(phrase)
 
         if detected_claims:
-            # Check for supported data in answer vs DB rows (e.g. Arun = 96%)
-            has_arun = "arun" in ans_low
-            has_96 = "96" in ans_low or "96.0" in ans_low or "96%" in ans_low
-            if has_arun and has_96 and any("scholarship" in p or "best" in p for p in detected_claims):
-                details_msg = "The database supports the 96% attendance value but does not support the claims that Arun is the best student or has a guaranteed scholarship."
-            else:
-                details_msg = f"Answer asserts unsupported qualitative claim(s): '{', '.join(detected_claims)}' which cannot be proved from the database output."
+            details_msg = "No evidence for: " + ", ".join(detected_claims)
 
             return {
                 "passed": False,

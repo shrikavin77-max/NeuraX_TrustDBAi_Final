@@ -1,218 +1,78 @@
-# NEURA X — Trusted AI Database Assistant (PS7 + PS2)
-**Autonomous Database Question-Answering with Active Hallucination Verification**
+# NEURA-X 2.0 · Royal Edition
 
----
+**Don't just get answers. Get proof.**  
+TrustDB AI · HackWithAmyPo Finale · December 21, 2026
 
-## 🌟 Overview
+A database will happily round an average the user wanted exactly. NEURA-X translates questions into SQL, independently extracts intent, challenges the query on isolated data, attempts bounded repairs and signs the evidence behind an answer.
 
-**Neura-X** is an enterprise AI database assistant that converts natural-language questions into safe, validated database queries and **checks AI-generated answers against returned database evidence before presenting them to the user**.
+![Royal Edition](docs/royal/dark-overview.png)
 
-By merging database question answering (**PS7**) with a dedicated hallucination-prevention layer (**PS2**), Neura-X is designed to flag unsupported facts, numbers, and entities. Verification remains heuristic and should be evaluated against labelled test cases.
+[Ivory and gold](docs/royal/light-overview.png) · [Royal Edition report](docs/royal-edition-report.md) · [Screenshot gallery](docs/royal/index.md)
 
----
+## Conversations and voice
 
-## 🛡️ The 7-Stage Trust Pipeline
+Choose New conversation to start a thread for the selected database. The saved-chat checkbox is on by default. Saved questions, results, SQL, verification details and complete receipts live in IndexedDB for this browser profile and origin. Turn off saving before the first question for temporary chats. Use Search conversations to find, pin, rename or delete threads. Audit History is a separate, volatile server log. Clear it separately. Avoid sensitive data on shared profiles.
 
-```
-USER QUESTION
-      │
-      ▼
-1. INTENT & ENTITY PARSER ──────────► Extracts targets & schema constraints
-      │
-      ▼
-2. NL → SQL GENERATION    ──────────► Schema-aware read-only SQL generation
-      │
-      ▼
-3. SQL SECURITY GUARDRAIL ──────────► Blocks DDL/DML, prevents injection, clamps LIMIT
-      │
-      ▼
-4. DATABASE EXECUTION     ──────────► Runs query against local SQLite / PostgreSQL / CSV
-      │
-      ▼
-5. GROUND TRUTH EVIDENCE  ──────────► Extracts actual returned rows & column metrics
-      │
-      ▼
-6. GROUNDING VERIFICATION ──────────► Hybrid verification (Deterministic + Semantic Auditor)
-      │
-      ├───── Unverified / Unsupported Claim ─────► FLAGGED (Score < 70, Reason & Evidence shown)
-      │
-      └───── 100% Grounded in DB Results    ─────► VERIFIED (Score 90-100, Trusted Answer)
-      │
-      ▼
-7. FINAL TRUSTED RESPONSE ──────────► Conversational Answer + Reliability Meter + Visualizations
-```
+Enter sends and Shift+Enter adds a line. Refine question lets you edit an earlier request. A supported top-N change displays the expanded question before submission. Other requests are independent. Stop waiting cancels the browser request and the server may finish its work.
 
----
+NEURA-X Voice requires an explicit Start recording action. Browser recognition can use an external service. Review the transcript before submitting. Local system voices enable Read aloud where available. Typed queries remain the offline fallback.
 
-## 🔬 Hybrid Hallucination Verification Layer
+## Windows quick start
 
-Neura-X employs a **two-tier hybrid verification architecture** to ensure maximum reliability and sub-millisecond latency:
+Use Python 3.11 with the Windows Python launcher for setup. From the repository root run `.\setup_neurax.bat` once with internet access. This creates or reuses .venv, installs backend/requirements.txt and checks startup. For an already provisioned checkout run only `.\start_neurax.bat`. It checks dependencies, reuses a matching live instance or starts the server with missing samples initialized, waits for health and opens [the local workspace](http://127.0.0.1:8000). Keep the terminal open. Ctrl+C stops the server. Use `.\start_neurax.bat --check` to check health without opening a browser. It leaves an existing instance running.
 
-### Layer 1: Deterministic Verification (Fast Path)
-- **Numeric Consistency**: Extracts all numbers, percentages, and currencies from the AI answer and verifies that every value exists in the returned dataset.
-- **Entity & Name Consistency**: Validates that all names, products, and departments mentioned in the answer actually exist in the result rows.
-- **Empty Result Guard**: If the database returns 0 rows, asserts that the answer correctly reports no records and did not invent data.
-- **Aggregate Verification**: Confirms that mathematical aggregations (`COUNT`, `SUM`, `AVG`, `MIN`, `MAX`) match the executed result.
-- **Unsupported Superlative Detector**: Flags speculative qualitative claims (e.g. claiming a student is "the top-performing student in the college" when only attendance was queried).
+Use modern Edge or Chrome and the offline provider. Local scripts, CSS, system fonts, SQLite, inference rules, evaluation results and signing operate without venue internet. Optional Gemini, OpenAI, Ollama and voice services require separate configuration or connectivity. Use typed input for the offline path. Node is only needed to rebuild or test the frontend.
 
-### Layer 2: Semantic Auditor (Slow Path / Ambiguous Claims)
-- Invokes an adversarial LLM auditor when ambiguous claims or external LLM connections are active.
-- Ground truth is strictly restricted to the raw database JSON result.
-- Outside knowledge is strictly prohibited.
+## Three-minute walkthrough
 
----
+Choose **Grand Finale demo** on Overview. Inspect the college attendance answer and SQL. Choose **Challenge** and **Audit candidate**. Compare the rounded average to the synthetic reference. Choose **Audit and Repair**, inspect the SQL change and checks, then **Receipt** to verify the original college query. **Evaluate** opens the recorded comparison. See the [script](docs/finale-demo-script.md) and [pitch](docs/finale-pitch.md).
 
-## 📊 Reliability Score Interpretation
+![Isolated precision challenge](docs/royal/light-lab.png)
 
-Neura-X provides a clear confidence indicator from **0 to 100**:
+The five sample IDs are college_records, ecommerce_store, healthcare, hospital_records and banking_finance. Database Manager shows schema and accepts validated UTF-8 CSV files up to 10 MiB. Use sample data for presentations. Imported databases persist locally.
 
-| Score Range | Status | Interpretation | Action |
-|---|---|---|---|
-| **90 – 100** | `VERIFIED` | Passed the implemented verification checks; not a guarantee of truth | Displayed with green badge |
-| **70 – 89** | `MOSTLY VERIFIED` | Passed most checks; review evidence and context | Displayed with cyan badge |
-| **40 – 69** | `NEEDS REVIEW` | Contains claims or values not verifiable from result | Displayed with amber alert |
-| **0 – 39** | `UNVERIFIED` | Hallucination, numeric mismatch, or unsupported facts | Flagged with red warning |
+## System and repository
 
----
+React 18, Tailwind and Chart.js under frontend/ call FastAPI under backend/app/api. SQLGlot, SQLite, SQLAlchemy, Python checks and cryptography live in backend/app/core. Sample initialization lives in backend/app/sample_data. Tests live in backend/tests. See [nine architecture diagrams](docs/architecture.md) and [Evidence DNA](docs/evidence-dna.md).
 
-## 🎯 5 Core Hackathon Demonstration Scenarios
+Question → contract and SQL → safety validation → static checks → isolated tests → optional repair and recheck → permitted read → claim checks → signed decision. Unsupported checks may abstain. A signed receipt can document an unverified answer.
 
-| Scenario | Question / Test Case | Database Result | AI Answer | Outcome & Status |
-|---|---|---|---|---|
-| **Scenario A** (Verified) | *"Who has the highest attendance?"* | Arun = 96%, Divya = 94%, Karthik = 91% | *"Arun has the highest attendance at 96%."* | 🟢 **`VERIFIED`** (Score: 96/100) |
-| **Scenario B** (Hallucination) | *"Who has the highest attendance?"* | Arun = 96% | *"Arun has 96% attendance and is the top-performing student in the college."* | 🔴 **`UNVERIFIED`** (Score: 38/100) — Unsupported claim flagged |
-| **Scenario C** (Empty Result) | *"Show students with attendance above 100%"* | 0 rows returned | *"No matching records were found in the database."* | 🟢 **`VERIFIED`** (Score: 100/100) — Zero-row safe guard |
-| **Scenario D** (Numeric Mismatch) | *"Who has the highest attendance?"* | Arun = 96% | *"Arun has 89% attendance."* | 🔴 **`UNVERIFIED`** (Score: 28/100) — Value 89.0% mismatch detected |
-| **Scenario E** (Safe Query) | *"How many students are in the AI department?"* | 5 students | *"Artificial Intelligence and Data Science has 5 students."* | 🟢 **`VERIFIED`** (Score: 96/100) |
+## Local API
 
----
+- GET /health and GET /api/databases. GET /api/databases/{database_id}/schema returns catalog details.
+- POST /api/query with `{"question":"Who has the highest attendance?","database_id":"college_records","provider":"offline"}` returns SQL, results, checks and evidence. Custom SQL defaults to audit only. Set autoheal explicitly to enable repair.
+- POST /api/query/semantic-audit with question, database_id, custom_sql and optional autoheal runs the isolated lab.
+- POST /api/databases/upload-csv accepts multipart file. GET and DELETE /api/history inspect and clear server history.
+- GET /api/query/evidence/key exports public metadata. POST /api/query/evidence/verify checks a receipt against this server. GET /openapi.json lists the full contract.
 
-## 📡 API Reference
+For independent verification obtain the trusted public key separately. Test the included example with
 
-### `POST /api/query`
-Main endpoint for question answering and grounding verification.
-
-#### Request:
-```json
-{
-  "question": "Who has the highest attendance?",
-  "database_id": "college_records",
-  "provider": "offline"
-}
-```
-
-#### Response:
-```json
-{
-  "question": "Who has the highest attendance?",
-  "database_id": "college_records",
-  "intent": "Student Attendance Overview",
-  "generated_sql": "SELECT s.name, s.email, a.attendance_percentage...",
-  "sanitized_sql": "SELECT s.name, s.email, a.attendance_percentage...",
-  "is_safe": true,
-  "columns": ["name", "email", "attendance_percentage", "attended_classes", "total_classes"],
-  "rows": [
-    {
-      "name": "Arun",
-      "email": "arun@college.edu",
-      "attendance_percentage": 96.0,
-      "attended_classes": 58,
-      "total_classes": 60
-    }
-  ],
-  "row_count": 1,
-  "execution_time_ms": 1.45,
-  "natural_answer": "**Arun** has the highest attendance at **96.0%**.",
-  "verification": {
-    "status": "VERIFIED",
-    "grounded": true,
-    "reliability_score": 96,
-    "reason": "Answer is fully supported by the database results.",
-    "evidence": ["Arun — Attendance Percentage: 96.0, Attended Classes: 58, Total Classes: 60"],
-    "verification_latency_ms": 0.82
-  },
-  "security": {
-    "status": "SAFE",
-    "mode": "READ_ONLY_SANDBOX"
-  },
-  "trust_pipeline": [
-    { "step_id": 1, "name": "Question Analyzed", "status": "SUCCESS" },
-    { "step_id": 2, "name": "SQL Query Generated", "status": "SUCCESS" },
-    { "step_id": 3, "name": "SQL Security Verified", "status": "SAFE" },
-    { "step_id": 4, "name": "Database Executed", "status": "SUCCESS" },
-    { "step_id": 5, "name": "AI Answer Synthesized", "status": "SUCCESS" },
-    { "step_id": 6, "name": "Hallucination Checked", "status": "VERIFIED" },
-    { "step_id": 7, "name": "Final Response Delivered", "status": "VERIFIED" }
-  ],
-  "verification_latency_ms": 0.82
-}
-```
-
-### `POST /api/query/verify`
-Dedicated verification endpoint to test any arbitrary text answer against a query result.
-
----
-
-## 🏃 Quick Start
-
-### 1. Launch Server (Windows)
-Double-click `start.bat` or run:
 ```powershell
-cd "D:\Neura X\backend"
-python run.py
+.venv\Scripts\python backend\app\core\evidence_dna.py docs\example\receipt.json --key docs\example\public.json
 ```
-Open your browser at:
-👉 **`http://localhost:8000`**
 
-### 2. Run Automated Tests
+The bundled pair illustrates compatibility. A key received alongside an untrusted receipt needs separate authentication. Default identity changes on restart. See [key setup and security](docs/methodology.md).
+
+## Measurement and development
+
+On 77 internal offline cases, conventional execution flagged 0/38 errors, static verification 36/38 and full verification 37/38. Full verification flagged one correct query, abstained on two labeled cases and repaired 31/38 errors to sample matches. Median full time was 75.793 ms. Offline generation matched 5/5 strict average references. Scalar probes drew review flags for all ten answers and zero explicit contradiction verdicts. Read [results](docs/benchmark.md) and [methodology](docs/methodology.md) before interpreting rates.
+
 ```powershell
-pytest -v
-```
-The backend unit and integration tests cover SQL safety, NL-to-SQL behavior, hallucination checks, empty-result guards, and API endpoints.
-
----
-
-## 🛠️ Tech Stack
-
-- **Backend**: Python 3.9+, FastAPI, SQLAlchemy, SQLite, Pydantic, sqlparse, google-genai
-- **Frontend**: React 18, Tailwind CSS, Chart.js, Lucide Icons, Web Speech API
-- **Testing**: Pytest, HTTPX, AnyIO
-
----
-
-## 🧪 Evaluation Lab
-
-The local UI includes a labelled benchmark runner at:
-
-`http://localhost:8000/static/benchmark.html`
-
-It sends independently labelled cases to `POST /api/hallucination/evaluate` and calculates:
-- Accuracy, precision, recall, F1, specificity.
-- False-positive and false-negative rates.
-- Mean and median verification latency.
-- Confusion matrix and per-case classifications.
-
-Use reviewed ground-truth labels. Metrics describe only the submitted test set and must not be presented as a guarantee of real-world accuracy.
-
-### Example benchmark request
-
-```json
-{
-  "cases": [
-    {
-      "id": "arun-correct",
-      "question": "What is Arun's attendance?",
-      "sql": "SELECT name, attendance_percentage FROM attendance",
-      "columns": ["name", "attendance_percentage"],
-      "rows": [{"name": "Arun", "attendance_percentage": 96}],
-      "answer": "Arun has 96% attendance.",
-      "expected_hallucination": false
-    }
-  ]
-}
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\python backend\reproduce.py
+npm.cmd ci --ignore-scripts
+node tools/bundle.cjs
+node tools/engraving.cjs
+node tools/browser.cjs
+node tools/royal.cjs
+node tools/royal.cjs --interactions
+node tools/contact.cjs
 ```
 
-### Security notes
-- SQLite connections are placed in database-level `PRAGMA query_only` mode by the application.
-- SQL text validation is an additional guardrail, not a replacement for least-privilege credentials, table permissions, timeouts, and deployment-level controls.
-- The subject-to-value attribution logic is a conservative heuristic. Complex multi-entity, comparative, causal, and non-numeric claims may require human review or a separately evaluated semantic verifier.
+The browser checks require Edge and a free loopback port 8149. Run sequentially. They regenerate captures and a sample receipt pair under docs/royal, keeping the pre-Royal materials intact. The benchmark rewrites timing artifacts. Bundle licenses are in frontend/vendor.
+
+## Operating limits
+
+Use this single-user prototype on trusted loopback. SQLite source queries are read-only with limits and deadlines. Server history is volatile. Evidence contains readable data and column lineage may stop at result cells. No enterprise access control or comprehensive security certification. Finite trials and heuristic claims can fail. Future work includes independent corpora, stronger scalar and join support, tenant controls and managed signing identities.
+
+[Release report](docs/final-release-report.md) · [Judge questions](docs/judge-qa.md) · [Fallback material](demo-backup/)

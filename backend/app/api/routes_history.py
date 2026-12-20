@@ -25,9 +25,13 @@ def record_audit_log(
     verification_status: Optional[str] = None,
     reliability_score: Optional[int] = None,
     verification_reason: Optional[str] = None,
+    semantic_verdict: Optional[str] = None,
+    counterfactual_status: Optional[str] = None,
+    repair: Optional[dict] = None,
     verification_latency_ms: Optional[float] = None
 ):
     entry = {
+        **(repair or {}),
         "id": len(AUDIT_LOGS) + 1,
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "question": question,
@@ -38,6 +42,8 @@ def record_audit_log(
         "execution_time_ms": execution_time_ms,
         "provider": provider,
         "error": error,
+        "semantic_verdict": semantic_verdict,
+        "counterfactual_status": counterfactual_status,
         "verification_status": verification_status or ("UNVERIFIED" if status == "SUCCESS" else "N/A"),
         "reliability_score": reliability_score,
         "verification_reason": verification_reason,
@@ -47,6 +53,7 @@ def record_audit_log(
     # Keep last 100 entries
     if len(AUDIT_LOGS) > 100:
         AUDIT_LOGS.pop()
+    return entry
 
 @router.get("", response_model=List[Dict[str, Any]])
 def get_history():

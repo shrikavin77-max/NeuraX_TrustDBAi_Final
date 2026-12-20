@@ -42,7 +42,8 @@ class NLToSQLEngine:
         database_id: str,
         provider: Optional[str] = None,
         api_key: Optional[str] = None,
-        model_name: Optional[str] = None
+        model_name: Optional[str] = None,
+        schema_data: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         Translates a natural language query to SQL using LLM or offline engine.
@@ -51,8 +52,8 @@ class NLToSQLEngine:
         active_api_key = api_key or (settings.gemini_api_key if provider == "gemini" else settings.openai_api_key)
         
         # 1. Fetch Schema Metadata
-        schema_data = db_manager.introspect_schema(database_id)
-        schema_text = db_manager.get_schema_prompt_text(database_id)
+        if schema_data is None:
+            schema_data = db_manager.introspect_schema(database_id)
 
         # 2. If provider is offline or no API key is available, use OfflineNLEngine
         if provider == "offline" or (provider in ["gemini", "openai"] and not active_api_key):
@@ -62,6 +63,7 @@ class NLToSQLEngine:
                 offline_res["explanation"] = f"Heuristically resolved query based on schema for: '{user_query}'"
             return offline_res
 
+        schema_text = db_manager.get_schema_prompt_text(database_id)
         system_prompt = SYSTEM_PROMPT_TEMPLATE.format(schema_context=schema_text)
 
         # 3. Call Gemini API (supports both google-genai and google-generativeai)
@@ -96,8 +98,8 @@ class NLToSQLEngine:
             except Exception as e:
                 # Fallback to offline engine on failure
                 fallback = OfflineNLEngine.analyze_and_generate(user_query, schema_data)
-                fallback["provider_used"] = f"offline_fallback (Gemini Error: {str(e)[:60]}...)"
-                fallback["explanation"] = f"Auto-fallback to rule engine due to LLM error: {str(e)[:80]}"
+                fallback["provider_used"] = "offline_fallback (Gemini Error)"
+                fallback["explanation"] = "The model was unavailable. Used the offline rule engine."
                 return fallback
 
         # 4. Call OpenAI API
@@ -127,8 +129,8 @@ class NLToSQLEngine:
                     return parsed
             except Exception as e:
                 fallback = OfflineNLEngine.analyze_and_generate(user_query, schema_data)
-                fallback["provider_used"] = f"offline_fallback (OpenAI Error: {str(e)[:60]}...)"
-                fallback["explanation"] = f"Auto-fallback to rule engine due to LLM error: {str(e)[:80]}"
+                fallback["provider_used"] = "offline_fallback (OpenAI Error)"
+                fallback["explanation"] = "The model was unavailable. Used the offline rule engine."
                 return fallback
 
         # 5. Call Local Ollama
@@ -153,8 +155,8 @@ class NLToSQLEngine:
                     return parsed
             except Exception as e:
                 fallback = OfflineNLEngine.analyze_and_generate(user_query, schema_data)
-                fallback["provider_used"] = f"offline_fallback (Ollama Error: {str(e)[:60]}...)"
-                fallback["explanation"] = f"Auto-fallback to rule engine due to LLM error: {str(e)[:80]}"
+                fallback["provider_used"] = "offline_fallback (Ollama Error)"
+                fallback["explanation"] = "The model was unavailable. Used the offline rule engine."
                 return fallback
 
         # Default fallback

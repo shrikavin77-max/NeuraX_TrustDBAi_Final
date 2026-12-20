@@ -214,8 +214,9 @@ async def test_api_query_end_to_end_verification():
         
         # Verify trust pipeline steps
         assert "trust_pipeline" in data
-        assert len(data["trust_pipeline"]) == 7
+        assert len(data["trust_pipeline"]) == 9
         step_names = [s["name"] for s in data["trust_pipeline"]]
+        assert {"Intent Contract", "Semantic SQL Audit"} <= set(step_names)
         assert "Question Analyzed" in step_names
         assert "SQL Query Generated" in step_names
         assert "SQL Security Verified" in step_names

@@ -6,9 +6,12 @@ Serves the REST API and the modern interactive React web application.
 import os
 from pathlib import Path
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from app.core.request_limits import QueryBodyLimit
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from app.core.query_validator import QueryValidationError
 
 from app.api.routes_query import router as query_router
 from app.api.routes_database import router as db_router
@@ -25,12 +28,7 @@ FRONTEND_DIR = BASE_DIR.parent / "frontend"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    college_db = BASE_DIR / "app" / "sample_data" / "college_records.db"
-    ecom_db = BASE_DIR / "app" / "sample_data" / "ecommerce_store.db"
-    health_db = BASE_DIR / "app" / "sample_data" / "healthcare.db"
-    if not college_db.exists() or not ecom_db.exists() or not health_db.exists():
-        print("Initializing sample databases on startup...")
-        init_all()
+    init_all()
     yield
 
 app = FastAPI(
@@ -54,7 +52,7 @@ app.add_middleware(
         "http://127.0.0.1:5174",
     ],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -99,3 +97,17 @@ async def serve_index():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "version": "1.0.0"}
+
+
+@app.exception_handler(QueryValidationError)
+async def query_error(request, exc):
+    return JSONResponse(status_code=exc.status, content={"code": exc.code, "detail": str(exc)})
+
+
+app.add_middleware(QueryBodyLimit)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_payload(request, exc):
+    # Pydantic errors may otherwise echo credentials supplied in malformed input.
+    return JSONResponse(status_code=422, content={"code": "INVALID_REQUEST", "detail": "Check request fields and types."})

@@ -15,7 +15,13 @@ textarea{width:100%;min-height:440px;resize:vertical;background:#080e1b;border:1
 .matrix{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.cell{border-radius:10px;padding:12px;background:#0b1323;border:1px solid var(--line)}.cell b{display:block;font-size:21px}.cell small{color:var(--muted)}
 .results{margin-top:18px}.case{border-top:1px solid var(--line);padding:13px 0}.casehead{display:flex;justify-content:space-between;gap:10px;align-items:center}.pill{font-size:11px;padding:4px 8px;border-radius:99px;font-weight:700}.pass{background:#123d32;color:var(--good)}.fail{background:#48212a;color:var(--bad)}.case p{color:var(--muted);font-size:13px;margin:7px 0 0}.foot{color:var(--muted);font-size:12px;margin-top:18px}
 @media(max-width:850px){.grid{grid-template-columns:1fr}textarea{min-height:360px}}
-</style>
+@font-face{font-family:DM;src:url(/static/vendor/dm-sans-normal.woff2)}
+:root{--bg:#0b0b0b;--panel:#161615;--line:#393428;--muted:#c5bdaf;--text:#fffaf0;--accent:#ebc880}
+:root.light{color-scheme:light;--bg:#faf8f3;--panel:white;--line:#dcc593;--muted:#665c4b;--text:#272111;--accent:#835b11}
+body{background:var(--bg);font-family:DM,system-ui,sans-serif}.panel,textarea,.metric,.cell,button.secondary{background:var(--panel);color:var(--text);box-shadow:none}
+button{background:linear-gradient(115deg,#dfb366,#ffe7a6,#d5a44c)}
+.title{font-family:Georgia,serif}
+</style><script>try{if(localStorage.getItem('neura_theme')==='light')document.documentElement.className='light'}catch{}</script>
 </head>
 <body>
 <main>

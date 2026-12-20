@@ -5,6 +5,7 @@ without requiring external LLM API keys. Works for both built-in databases and c
 """
 
 import re
+from app.config import settings
 from typing import Dict, Any, Tuple, Optional, List
 
 
@@ -35,6 +36,22 @@ class OfflineNLEngine:
         tables = schema_data.get("tables", []) if schema_data else []
         table_map = {t["name"].lower(): t for t in tables}
         
+        # Only whole, unfiltered requests qualify. Resolve identifiers from the schema.
+        simple = re.fullmatch(r"(?:how many|count) (\w+)(?: are there)?[?]?", q_lower)
+        metric = re.fullmatch(r"(average|maximum|minimum|sum of) (\w+) (?:in|of|from) (\w+)[?]?", q_lower)
+        if simple or metric:
+            target = table_map.get(simple[1] if simple else metric[3])
+            if target:
+                expr = "COUNT(*)" if simple else None
+                if metric:
+                    for col in target["columns"]:
+                        if col["name"].lower() == metric[2] and re.search("INT|REAL|FLOAT|NUMERIC|DOUBLE|DECIMAL", str(col["type"]).upper()):
+                            fn = {"average":"AVG","maximum":"MAX","minimum":"MIN","sum of":"SUM"}[metric[1]]
+                            expr = f'{fn}("{col["name"]}")'
+                if expr:
+                    return {"intent":"Aggregation", "entities":[target["name"]], "limit":1,
+                            "sort_by":None, "sql":f'SELECT {expr} FROM "{target["name"]}";'}
+
         # 1. Detect Limit (e.g., "top 5", "first 10", "top 3", "limit 20")
         limit = None
         limit_match = re.search(r'\b(?:top|first|limit)\s+(\d+)\b', q_lower)
@@ -52,7 +69,7 @@ class OfflineNLEngine:
         if "students" in table_map and "departments" in table_map:
             # Pattern: List all students / names in alphabetical order / student names
             if ("student" in q_lower or "name" in q_lower or "all" in q_lower) and (is_alphabetical or "list" in q_lower or "show" in q_lower or "who are" in q_lower) and "attendance" not in q_lower and "cgpa" not in q_lower and "faculty" not in q_lower and "department" not in q_lower and "tutor" not in q_lower and "section" not in q_lower:
-                lim = limit if limit else 25
+                lim = limit if limit else settings.max_query_rows
                 order = "ORDER BY s.name ASC" if is_alphabetical or "alphabetical" in q_lower or "name" in q_lower else "ORDER BY s.student_id ASC"
                 return {
                     "intent": "List Students by Name",
@@ -110,7 +127,7 @@ GROUP BY d.dept_name;"""
                 if is_highest:
                     lim = limit if limit else (1 if ("who" in q_lower or "which" in q_lower) else 5)
                 else:
-                    lim = limit or 15
+                    lim = limit or settings.max_query_rows
                 
                 order_clause = "ORDER BY s.name ASC" if is_alphabetical else ("ORDER BY a.attendance_percentage ASC" if is_less else "ORDER BY a.attendance_percentage DESC")
                 lim_clause = f"LIMIT {lim}"
@@ -419,12 +436,12 @@ ORDER BY {order_col} LIMIT {limit or 10};"""
                 return {
                     "intent": "List Courses",
                     "entities": ["Courses", "Credits", "Departments"],
-                    "limit": limit or 15,
+                    "limit": limit or settings.max_query_rows,
                     "sort_by": None,
                     "sql": f"""SELECT c.course_id, c.course_name, d.dept_name, c.credits, c.semester 
 FROM courses c 
 JOIN departments d ON c.dept_id = d.dept_id 
-ORDER BY {order_col} LIMIT {limit or 15};"""
+ORDER BY {order_col} LIMIT {limit or settings.max_query_rows};"""
                 }
 
             # Pattern: Search for a specific student name
@@ -471,7 +488,7 @@ WHERE LOWER(s.name) = '{name_query.lower()}';"""
             # Pattern: Customers (placed BEFORE orders to ensure 'in alphabetical order' correctly queries customers)
             if "customer" in q_lower or "tier" in q_lower or "membership" in q_lower:
                 if is_alphabetical or "alphabetical" in q_lower or "name" in q_lower or "list" in q_lower or "who" in q_lower or "all" in q_lower:
-                    lim = limit or 25
+                    lim = limit or settings.max_query_rows
                     return {
                         "intent": "List Customers in Alphabetical Order",
                         "entities": ["Customers", "Customer Names"],
@@ -566,9 +583,9 @@ ORDER BY {order_col} {lim_clause};""".strip()
                     return {
                         "intent": "List Patients by Name",
                         "entities": ["Patients", "Names"],
-                        "limit": limit or 15,
+                        "limit": limit or settings.max_query_rows,
                         "sort_by": "Name ASC",
-                        "sql": "SELECT name, age, gender, blood_group, city FROM patients ORDER BY name ASC LIMIT 15;"
+                        "sql": f"SELECT name, age, gender, blood_group, city FROM patients ORDER BY name ASC LIMIT {limit or settings.max_query_rows};"
                     }
                 if "blood" in q_lower:
                     return {
@@ -612,7 +629,7 @@ ORDER BY b.amount DESC LIMIT 10;"""
         if "treatments" in table_map and "billing" in table_map and "patients" in table_map:
             # Pattern: List all patients in alphabetical order
             if "patient" in q_lower and ("alphabetical" in q_lower or is_alphabetical or "name" in q_lower or "all" in q_lower or "list" in q_lower) and "status" not in q_lower and "count" not in q_lower:
-                lim = limit or 25
+                lim = limit or settings.max_query_rows
                 return {
                     "intent": "List Patients by Name",
                     "entities": ["Patients", "Medical Records"],
@@ -694,7 +711,7 @@ ORDER BY total_amount DESC;"""
                     "sort_by": "Balance DESC",
                     "sql": f"""SELECT a.account_id, a.customer_name, b.branch_name, a.account_type, a.balance 
 FROM accounts a 
-JOIN branches b ON a.branch_id = b.branch_id 
+LEFT JOIN branches b ON a.branch_id = b.branch_id
 ORDER BY a.balance DESC LIMIT {lim};"""
                 }
 
@@ -959,13 +976,13 @@ ORDER BY total_loan_amount DESC;"""
                 }
 
         where_clause = f" WHERE {' AND '.join(where_conditions)}" if where_conditions else ""
-        lim_clause = f" LIMIT {limit}" if limit else " LIMIT 15"
+        lim_clause = f" LIMIT {limit or settings.max_query_rows}"
         generated_sql = f'SELECT * FROM "{table_name}"{where_clause}{order_clause}{lim_clause};'
 
         return {
             "intent": "Schema Heuristic Query",
             "entities": [table_name],
-            "limit": limit or 15,
+            "limit": limit or settings.max_query_rows,
             "sort_by": sort_by_label,
             "sql": generated_sql
         }

@@ -297,12 +297,12 @@ function findVerifiedColumn(rawVal, rows, columns) {
 function VerifiedToken({ text, column }) {
   return h('span', {
     className: 'verified-token',
-    title: `Verified in column: ${column}`
+    tabIndex:0,title: `Value matched in column ${column}`
   },
     h('span', null, text),
     h('span', { className: 'verified-tooltip' },
       h(Icon, { name: 'shieldCheck', className: 'w-3 h-3 text-[var(--verified)] shrink-0' }),
-      h('span', null, `Verified in column: ${column}`)
+      h('span', null, `Value matched in column ${column}`)
     )
   );
 }
@@ -376,11 +376,11 @@ function MarkdownEditorial({ text, rows = [], columns = [] }) {
 // =============================================================================
 // VERIFICATION BADGE — compact, single instance
 // =============================================================================
-function VerificationBadge({ verification }) {
+function VerificationBadge({ verification, security }) {
   if (!verification) return null;
   const { status, reliability_score, reason, grounded } = verification;
 
-  let badgeClass = 'badge-verified-luxury';
+  let badgeClass = status==='VERIFIED'?'badge-verified-luxury':'badge-warning-luxury';
   let icon = 'shieldCheck';
   if (status === 'MOSTLY VERIFIED') { badgeClass = 'badge-mostly-verified-luxury'; icon = 'shieldCheck'; }
   else if (status === 'NEEDS REVIEW') { badgeClass = 'badge-warning-luxury'; icon = 'alertTriangle'; }
@@ -399,9 +399,9 @@ function VerificationBadge({ verification }) {
         h('span', null, status)
       ),
       h('div', { className: 'flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]' },
-        h('span', { className: `text-xs font-bold font-mono ${scoreColor}` }, `${reliability_score}/100`)
+        h('span', { className: `text-xs font-bold font-mono ${scoreColor}` }, `Rule score ${reliability_score}/100`)
       ),
-      h('div', { className: 'flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[var(--verified-bg)] border border-[var(--verified-border)]' },
+      security?.status === 'SAFE' && h('div', { className: 'flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[var(--verified-bg)] border border-[var(--verified-border)]' },
         h('span', { className: 'w-1.5 h-1.5 rounded-full bg-[var(--verified)]' }),
         h('span', { className: 'text-[10px] font-mono font-bold text-[var(--verified)] uppercase' }, 'READ-ONLY')
       )
@@ -608,7 +608,7 @@ function DataTable({ columns, rows, highlightFirst = false, activeProofClaim = n
 // =============================================================================
 function TrustPipelineDrawer({ trustPipeline, isOpen, onToggle }) {
   if (!trustPipeline || trustPipeline.length === 0) return null;
-  const allPassed = trustPipeline.every(s => s.status !== 'ERROR' && s.status !== 'FAILED');
+  const allPassed = trustPipeline.every(s => tone(s.status)==='pass');
   return h('div', { className: 'rounded-xl border border-[var(--border-subtle)] overflow-hidden' },
     h('button', {
       onClick: onToggle,
@@ -625,15 +625,18 @@ function TrustPipelineDrawer({ trustPipeline, isOpen, onToggle }) {
     ),
     isOpen && h('div', { className: 'px-4 py-3 bg-[var(--bg-surface-soft)] border-t border-[var(--border-subtle)] space-y-1.5' },
       trustPipeline.map((step, i) => {
-        const ok = step.status !== 'ERROR' && step.status !== 'FAILED' && step.status !== 'BLOCKED';
+        const ok = ['SUCCESS', 'PASSED', 'VERIFIED', 'SAFE'].includes(step.status);
+        const skipped = ['SKIPPED', 'UNAVAILABLE'].includes(step.status);
+        const caution = ['WARNING', 'INCONCLUSIVE', 'CLARIFICATION_REQUIRED', 'NEEDS REVIEW'].includes(step.status);
+        const color = skipped ? 'text-[var(--text-muted)]' : caution ? 'text-[var(--warning)]' : ok?'text-[var(--verified)]':'text-[var(--danger)]';
         return h('div', { key: i, className: 'flex items-start space-x-2.5 text-xs' },
-          h('div', { className: `mt-0.5 w-4 h-4 rounded-full flex items-center justify-center shrink-0 text-[9px] font-bold ${ok ? 'bg-[var(--verified-bg)] text-[var(--verified)]' : 'bg-[var(--danger-bg)] text-[var(--danger)]'}` },
-            ok ? '✓' : '!'
+          h('div', { className: `mt-0.5 w-4 h-4 rounded-full flex items-center justify-center shrink-0 text-[9px] font-bold ${color}` },
+            ok ? '✓' : skipped ? '–' : '!'
           ),
           h('div', { className: 'flex-1 min-w-0' },
             h('div', { className: 'flex items-center space-x-2' },
               h('span', { className: 'font-semibold text-[var(--text-primary)]' }, step.name),
-              h('span', { className: `text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${ok ? 'text-[var(--verified)]' : 'text-[var(--danger)]'}` }, step.status)
+              h('span', { className: `text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${color}` }, step.status)
             ),
             h('p', { className: 'text-[var(--text-muted)] text-[11px] leading-relaxed truncate' }, step.description)
           )
@@ -679,6 +682,103 @@ function SQLDrawer({ sql, intent, executionTimeMs, isOpen, onToggle, showToast }
 // =============================================================================
 // VERIFICATION CLAIMS DRAWER — collapsible verification detail
 // =============================================================================
+const semanticCases = [
+  ['Missing status filter', 'ecommerce_store', 'Show completed orders', 'SELECT * FROM orders'],
+  ['Precision loss after AVG', 'ecommerce_store', 'Average price of products', 'SELECT ROUND(AVG(price), 0) FROM products'],
+  ['Wrong aggregation', 'ecommerce_store', 'Average price of products', 'SELECT SUM(price) FROM products'],
+  ['Incorrect boundary', 'college_records', 'Show students with CGPA above 8', 'SELECT * FROM students WHERE cgpa >= 8'],
+  ['Wrong direction', 'college_records', 'Top 5 students by CGPA', 'SELECT name, cgpa FROM students ORDER BY cgpa ASC LIMIT 5'],
+  ['Wrong limit', 'college_records', 'Top 5 students by CGPA', 'SELECT name, cgpa FROM students ORDER BY cgpa DESC LIMIT 2'],
+  ['Unsupported extra condition', 'ecommerce_store', 'Show orders', "SELECT * FROM orders WHERE status = 'Pending'"],
+  ['Ambiguous intent', 'college_records', 'Show the best students', 'SELECT name, cgpa FROM students ORDER BY cgpa DESC LIMIT 5']
+];
+
+function CounterfactualPanel({ result }) {
+  if (!result) return null;
+  const failed = result.status === 'COUNTEREXAMPLE';
+  const color = failed ? 'text-[var(--danger)]' : result.status === 'PASSED'
+    ? 'text-[var(--verified)]' : result.status === 'SKIPPED' ? 'text-[var(--text-muted)]' : 'text-[var(--warning)]';
+  return h('details', {open: failed, className:'pt-2 border-t border-[var(--border-subtle)] space-y-2'},
+    h('summary', {className:'cursor-pointer font-semibold '+color},
+      'Counterfactual tests · '+result.status+' · '+result.executed+(result.executed===1?' run':' runs')),
+    h('p',null,result.reason),
+    h('p',{className:'text-[var(--text-muted)]'},'Isolated synthetic SQLite · '+result.latency_ms+' ms · finite tests only'),
+    result.tests.map(t=>h('div',{key:t.world,className:'space-y-1'},
+      h('strong', {className:t.status==='PASS'?'text-[var(--verified)]':'text-[var(--danger)]'},t.world+' · '+t.status),
+      h('p',null,'Rows expected '+t.expected_count+' · observed '+t.observed_count),
+      t.witness && h('div',{className:'box'},
+        h('div',{className:'split'},['expected','observed'].map(k=>h('div',{key:k},k.toUpperCase(),h('pre',null,JSON.stringify(t.witness[k]))))),
+        diagnostic('Synthetic inputs','Inspect rows',t.witness.synthetic_inputs??t.synthetic_inputs)))));
+}
+
+function AutoHealPanel({data,studio=false}) {
+  const status = data.repair_status;
+  if (!status || status === 'SKIPPED' || status === 'NOT_REQUIRED') return null;
+  const accepted = status === 'REPAIRED';
+  const color = accepted ? 'text-[var(--verified)]' :
+    ['TIMEOUT','REPAIR_FAILED'].includes(status) ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]';
+  const sql = (title, text) => h('div',{className:'min-w-0'},
+    h('strong',null,title), h('pre',{className:'whitespace-pre-wrap break-all bg-[var(--bg-surface-soft)] rounded p-2 mt-1'},text));
+  return h('details',{open:true,className:'rounded-xl border border-[var(--border-subtle)] p-3 space-y-2'},
+    h('summary',{className:'cursor-pointer font-semibold '+color},
+      'AutoHeal · '+status.replaceAll('_',' ')+' · '+data.total_repair_latency+' ms'),
+    h('p',null,data.repair_reason),
+    data.original_semantic_audit?.checks.filter(s=>s.status==='FAIL').map(s=>
+      h('p',{key:s.id,className:'text-[var(--danger)]'},s.name+' · '+s.explanation)),
+    !studio&&data.original_counterfactual?.status==='COUNTEREXAMPLE' &&
+      h(CounterfactualPanel,{result:data.original_counterfactual}),
+    h('div',{className:'diff-panes grid gap-2 grid-cols-1 sm:grid-cols-2'},
+      sql('Original SQL',data.original_sql), sql(accepted?'Accepted SQL':'Unchanged SQL',data.final_sql)),
+    data.repair_trace.map(a=>h('div',{key:a.number,className:'border-t border-[var(--border-subtle)] pt-2 space-y-2'},
+      h('strong',null,'Attempt '+a.number+' · '+a.strategy+' · '+a.latency_ms+' ms'),
+      a.changes.map((change,i)=>h('div',{key:i,className:'break-all'},
+        h('div',null,change.rule),
+        h('del',{className:'text-[var(--danger)]'},change.before || 'Missing'),
+        ' → ',h('ins',{className:'text-[var(--verified)]'},change.after || 'Removed'))),
+      !a.accepted && sql('Rejected proposal',a.proposed_sql),
+      h('p',null,'Security '+a.security+' · Semantics '+(a.semantic_audit?.verdict || 'SKIPPED')+
+        ' · Synthetic '+(a.counterfactual?.status || 'SKIPPED')),
+      a.resolved != null && h('p',null,a.resolved?'Original counterexample resolved':'Original counterexample unresolved'),
+      h('p',{className:a.accepted?'text-[var(--verified)]':'text-[var(--danger)]'},a.reason))));
+}
+
+function IntentPanel({ data }) {
+  const c = data.intent_contract;
+  if (!c) return null;
+  const tone = state => ({
+    PASS: 'text-[var(--verified)]', ALIGNED: 'text-[var(--verified)]',
+    FAIL: 'text-[var(--danger)]', MISMATCH: 'text-[var(--danger)]',
+    SKIPPED: 'text-[var(--text-muted)]', UNAVAILABLE: 'text-[var(--text-muted)]'
+  }[state] || 'text-[var(--warning)]');
+  const fields = [
+    ['Entities / tables', c.tables.join(', ')], ['Attributes', c.attributes.join(', ')],
+    ['Metric', c.metric], ['Aggregation', c.aggregation], ['Group by', c.grouping.join(', ')],
+    ['Filters', c.filters.map(f => [f.column, f.operator, f.value].join(' ')).join(' AND ')],
+    ['Ordering', [c.sort,c.direction].filter(Boolean).join(' ')], ['Requested limit', c.limit],
+    ['Shape', c.shape + (c.distinct ? ' · distinct' : '')], ['Inferred', c.inferred.join(', ')],
+    ['Ambiguities', c.ambiguities.join(' ')], ['Unresolved', c.unresolved.join(' ')]
+  ];
+  return h('section', {className:'rounded-xl border border-[var(--border-subtle)] p-3 space-y-2 text-xs break-words min-w-0'},
+    h('div',{className:'flex flex-wrap justify-between gap-2 font-semibold'},
+      'Static semantic audit', h('span',{className:tone(data.semantic_verdict)}, data.semantic_verdict.replaceAll('_',' '))),
+    data.counterfactual?.status === 'COUNTEREXAMPLE' && h('p',{className:'text-[var(--danger)]'},'Synthetic data exposed a discrepancy. Verification blocked.'),
+    data.semantic_verdict !== 'ALIGNED' && h('p',{className:tone(data.semantic_verdict)},
+      data.clarification_question || 'SQL intent is unverified. Any rows and claim receipts describe only the candidate result.'),
+    h(AutoHealPanel,{data}),
+    h(CounterfactualPanel,{result:data.counterfactual}),
+    h('details',null,h('summary',{className:'cursor-pointer'}, c.method+' · '+(c.complete?'Complete':'Incomplete')+' contract'),
+      h('p',{className:'my-2'},c.question),
+      h('dl',{className:'grid grid-cols-1 sm:grid-cols-2 gap-2'},
+        fields.map(([key,val])=>h('div',{key},h('dt',{className:'text-[var(--text-muted)]'},key),h('dd',null,val ?? '—'))))),
+    h('details',{open:data.semantic_verdict!=='ALIGNED'},
+      h('summary',{className:'cursor-pointer font-semibold'},'Semantic SQL Audit · '+data.semantic_audit.latency_ms+' ms'),
+      data.semantic_checks.map(s=>h('div',{key:s.id,className:'py-2 border-b border-[var(--border-subtle)] space-y-1'},
+        h('strong',{className:tone(s.status)},s.status+' · '+s.name),
+        h('div',null,'Expected '+s.expected+' · Observed '+s.observed),
+        h('p',null,s.explanation),
+        s.fragment && h('code',{className:'block whitespace-pre-wrap break-all text-[var(--text-muted)]'},s.fragment)))));
+}
+
 function VerificationDetailDrawer({ verification, isOpen, onToggle }) {
   if (!verification) return null;
   const { claims_breakdown, checks, evidence, hallucination_risk_pct, hallucination_risk_level } = verification;
@@ -696,7 +796,7 @@ function VerificationDetailDrawer({ verification, isOpen, onToggle }) {
         h('span', { className: 'text-xs font-semibold text-[var(--text-primary)]' }, 'Verification Detail'),
         hallucination_risk_pct !== undefined && h('span', {
           className: `text-[10px] font-mono px-2 py-0.5 rounded font-bold ${hallucination_risk_pct > 30 ? 'text-[var(--danger)] bg-[var(--danger-bg)]' : 'text-[var(--verified)] bg-[var(--verified-bg)]'}`
-        }, `${hallucination_risk_pct}% risk`)
+        }, `Risk heuristic ${hallucination_risk_pct}/100`)
       ),
       h(Icon, { name: isOpen ? 'chevronDown' : 'chevronRight', className: 'w-3.5 h-3.5 text-[var(--text-muted)]' })
     ),
@@ -712,7 +812,6 @@ function VerificationDetailDrawer({ verification, isOpen, onToggle }) {
               h('span', { className: 'text-[var(--text-secondary)]' }, ev)
             )
           )
-        )
         )
       ),
 
@@ -741,22 +840,27 @@ function VerificationDetailDrawer({ verification, isOpen, onToggle }) {
         h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)] uppercase font-semibold' }, 'Grounding Checks'),
         h('div', { className: 'grid grid-cols-2 gap-2' },
           [
+            { key: "intent_alignment", label: "Intent Alignment" },
+            { key: "row_attribution", label: "Claim Attribution" },
+            { key: "semantic_verification", label: "Semantic Review" },
             { key: "numeric_consistency", label: "Numeric Consistency" },
             { key: "entity_consistency", label: "Entity Match" },
             { key: "claim_grounding", label: "Superlative Filter" },
             { key: "aggregate_consistency", label: "Aggregation Check" }
           ].map(chk => {
             const item = checks[chk.key];
-            const passed = item ? item.passed : true;
+            const status = item?.status ?? (item?.passed == null ? 'SKIPPED' : item.passed ? 'PASSED' : 'FAILED');
+            const passed = status === 'PASSED';
             return h('div', { key: chk.key, className: 'p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between' },
               h('span', { className: 'text-[var(--text-secondary)] text-[10px] font-medium truncate mr-2' }, chk.label),
-              h('span', { className: `text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${passed ? 'text-[var(--verified)] bg-[var(--verified-bg)]' : 'text-[var(--danger)] bg-[var(--danger-bg)]'}` },
-                passed ? 'PASS' : 'FLAG'
+              h('span', { className: `text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${['SKIPPED', 'UNAVAILABLE'].includes(status) ? 'text-[var(--text-muted)]' : passed ? 'text-[var(--verified)] bg-[var(--verified-bg)]' : 'text-[var(--danger)] bg-[var(--danger-bg)]'}` },
+                status
               )
             );
           })
         )
       )
+    )
   );
 }
 
@@ -817,7 +921,7 @@ function ClaimReceipts({ claims, loading = false, error = null, onRetry = null, 
           `${claims.length} claim${claims.length !== 1 ? 's' : ''}`
         )
       ),
-      h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)]' }, 'Click a claim to inspect evidence')
+      h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)]' }, 'Inspect evidence')
     ),
     h('div', { className: 'divide-y divide-[var(--border-subtle)]' },
       claims.map((c, idx) => {
@@ -847,7 +951,7 @@ function ClaimReceipts({ claims, loading = false, error = null, onRetry = null, 
             h('div', { className: 'space-y-1.5 min-w-0 flex-1' },
               h('div', { className: 'flex flex-wrap items-center gap-2' },
                 h('span', { className: `inline-flex items-center px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase shrink-0 ${verdictBadgeStyle(verdict)}` }, verdict),
-                h('span', { className: 'text-sm font-medium text-[var(--text-primary)] leading-snug' }, claimText)
+                h('span', { className: 'text-sm font-medium text-[var(--text-primary)] leading-snug' }, claimText.replaceAll('**',''))
               ),
               (reasonText || (dbValue !== undefined && dbValue !== null && dbValue !== '') || (verdict === 'CONTRADICTED' && correctedValue !== undefined && correctedValue !== null && correctedValue !== '')) &&
                 h('div', { className: 'flex flex-wrap items-center gap-2 text-xs pl-0.5' },
@@ -902,7 +1006,94 @@ function ClaimReceipts({ claims, loading = false, error = null, onRetry = null, 
 // =============================================================================
 // RESULT PANEL — the most important component
 // =============================================================================
-function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, theme, isPinned = false, onTogglePin = null }) {
+function saveEvidenceFile(value, filename) {
+  if(value.payload&&!confirm('This signed file includes readable questions, SQL and result data. Save only in a trusted location. Continue?'))return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], {type:'application/json'}));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function EvidenceDNA({receipt,expanded=false}) {
+  const [feedback, setFeedback] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [identity,setIdentity]=useState('Key scope unavailable')
+  const [inspecting,inspectOpen]=useState(expanded)
+  useEffect(()=>{if(!inspecting)return;getKey().then(k=>setIdentity(k.key_id!==body.header.key_id?'Different server key':k.scope==='process'?'Temporary server key':'Configured server key')).catch(()=>setIdentity('Key unavailable'))},[receipt,inspecting])
+  const body = useMemo(() => JSON.parse(receipt.payload), [receipt]);
+  const stages = Object.fromEntries(body.chain.map(stage => [stage.stage,stage.data]));
+  const run = stages.execution;
+  const action = 'text-xs rounded-lg border border-[var(--border-subtle)] px-3 py-2 cursor-pointer hover:text-[var(--champagne)]';
+  async function getKey() {
+    const response = await fetch(API_BASE+'/api/query/evidence/key',{cache:'no-store'});
+    if (!response.ok) throw Error();
+    return await response.json();
+  }
+  async function inspect(file, downloadKey=false) {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const key = await getKey();
+      if (downloadKey) {
+        if(key.key_id!==body.header.key_id){
+          setFeedback({valid:false,message:'The server key has changed. Use the original public key saved with this receipt.'})
+          return
+        }
+        saveEvidenceFile(key,'neura-x-key-'+key.key_id.slice(0,12)+'.json');
+        return;
+      }
+      if(file?.size>8388608){setFeedback({valid:false,message:'File exceeds 8 MiB browser import limit.'});return}
+      const candidate = file ? JSON.parse(await file.text()) : receipt;
+      if (typeof candidate?.payload!=='string'||typeof candidate.signature!=='string'||Object.keys(candidate).sort().join(',') !== 'payload,signature') throw Error();
+      if(JSON.parse(candidate.payload).header.key_id!==key.key_id){
+        setFeedback({valid:false,message:'Untrusted signing key. Verify with the original trusted key offline.'});return
+      }
+      const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+      const verifier = await crypto.subtle.importKey('raw',decode(key.public_key),'Ed25519',false,['verify']);
+      const valid = await crypto.subtle.verify('Ed25519',verifier,decode(candidate.signature),new TextEncoder().encode(candidate.payload));
+      const report = valid ? JSON.parse(candidate.payload) : null;
+      const subject = file ? file.name : 'Current receipt';
+      setFeedback({valid, message: subject + (valid ?
+        ' · Signature valid · '+report.header.receipt_id+' · Recorded answer '+report.chain.at(-1).data.verification.status :
+        ' · Invalid signature.')});
+    } catch {
+      setFeedback({valid:false,message:'Unable to verify. Check the file, server key and browser Ed25519 support.'});
+    } finally { setBusy(false); }
+  }
+  return h('details',{open:expanded,onToggle:e=>{if(e.target===e.currentTarget)inspectOpen(e.currentTarget.open)},className:'rounded-xl border border-[var(--border-subtle)] p-3 text-xs space-y-3 break-words'},
+    h('summary',{className:'cursor-pointer font-semibold text-[var(--champagne)]'},'Evidence DNA · '+body.chain.length+' stages · Ed25519'),
+    h('p',null,identity+'. Signature verification checks the recorded evidence. Answer accuracy is assessed separately.'),
+    h('div',{className:'certificate'},
+      h('div',{className:'between'},h('strong',null,glyph('fingerprint',23),' Signed record'),h('span',null,'Answer ',badge(stages.decision.verification.status))),
+      h('p',null,'Receipt · '+body.header.receipt_id+' · '+new Date(body.header.issued_at).toLocaleString()),
+      h('div',null,'Evidence root',h('code',null,body.root)),
+      h('div',null,'Key fingerprint',h('code',null,body.header.key_id))),
+    h('div',{className:'actions'},
+      h('button',{className:'gold-btn',disabled:busy,onClick:()=>inspect()},glyph('shield-check',16),'Verify signature'),
+      h('button',{className:action,onClick:()=>saveEvidenceFile(receipt,'neura-x-'+body.header.receipt_id+'.json')},'Save receipt'),
+      h('button',{className:action,disabled:busy,onClick:()=>inspect(null,true)},'Save public key'),
+      h('label',{className:action},'Verify saved file',h('input',{type:'file',className:'sr-only',accept:'.json',disabled:busy,onChange:e=>{
+        const file=e.target.files[0]; e.target.value=''; if(file) inspect(file);
+      }}))),
+    h('p',{className:'text-[var(--text-muted)]'},'Exports contain returned data. Save the public key separately for offline checks after a server restart. File verification uses the current server key in this browser.'),
+    busy && h('p',{role:'status'},'Checking key…'),
+    !busy&&h('p',{role:'status',className:!feedback?'neutral':feedback.valid?'pass':'fail'},feedback?.message||'Signature has not been checked yet.'),
+    h('strong',null,'Claim evidence'),h('p',null,'References identify result cells and source columns where available. Physical source rows may be unknown.'),
+    stages.claims.length===0 && h('p',null,'No result claims recorded.'),
+    stages.claims.map((claim,i)=>h('div',{key:i,className:'border-l-2 border-[var(--champagne-border)] pl-3 space-y-1'},
+      h('p',null,claim.verdict+' · '+claim.claim.replaceAll('**','')),
+      claim.scope==='result_set' && h('p',null,'Result set · '+run.row_count+' rows'),
+      claim.scope==='unresolved' && h('p',null,'No direct cell link established'),
+      claim.cells.map(({row,column},j)=>{
+        const source=run.column_lineage.find(s=>s.column===column);
+        return h('p',{key:j,className:'font-mono break-all text-[var(--text-secondary)]'},
+          'Row '+(row+1)+' · '+column+' = '+JSON.stringify(run.rows[row][column])+' ← '+(source?.sources.join(', ') || source?.status || 'Unresolved'));
+      }))),
+    h('details',{open:expanded},h('summary',{className:'cursor-pointer'},'Inspect signed stages'),inspecting&&h(SignedChain,{body})));
+}
+
+function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, theme, children }) {
   const [openDrawers, setOpenDrawers] = useState({ sql: false, verification: false, trust: false });
   const chartCanvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
@@ -941,9 +1132,9 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
       try {
         const ctx = chartCanvasRef.current.getContext('2d');
         const isDark = theme === 'dark';
-        const textColor = isDark ? '#CBD5E1' : '#334155';
+        const textColor = isDark ? '#e7e1d5' : '#403728';
         const gridColor = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
-        const cd = { ...result.chart.data };
+        const cd = structuredClone(result.chart.data);
         if (cd.datasets?.[0]) {
           const ds = cd.datasets[0];
           const t = result.chart.type;
@@ -956,8 +1147,8 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
           data: cd,
           options: {
             responsive: true, maintainAspectRatio: false,
-            animation: { duration: 500 },
-            plugins: { legend: { labels: { color: textColor, font: { family: 'Plus Jakarta Sans', size: 11 } } } },
+            animation: { duration: matchMedia('(prefers-reduced-motion: reduce)').matches?0:180 },
+            plugins: { legend: { labels: { color: textColor, font: { family: 'DM Sans', size: 11 } } } },
             scales: result.chart.type === 'doughnut' || result.chart.type === 'pie' ? {} : {
               x: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 11 } } },
               y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 11 } } }
@@ -976,6 +1167,11 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
           integrity_lints = [], receipt_hash, receipt_timestamp } = result;
 
   const exportTrustReceipt = () => {
+    if (result.evidence_dna) {
+      saveEvidenceFile(result.evidence_dna, 'neura-x-'+JSON.parse(result.evidence_dna.payload).header.receipt_id+'.json');
+      return;
+    }
+    if(!confirm('Unsigned export contains readable questions, SQL and results. Save in a trusted location?'))return
     const receipt = {
       question: displayQuestion,
       database: database_id,
@@ -1004,45 +1200,14 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
     // ── CARD ─────────────────────────────────────────────────────────────────
     h('div', { className: 'rounded-2xl luxury-card overflow-hidden border border-[var(--border-subtle)]' },
 
-      // ── SECTION 1: USER QUESTION ────────────────────────────────────────
-      h('div', { className: 'px-5 pt-5 pb-3 border-b border-[var(--border-subtle)]' },
-        h('div', { className: 'flex items-center justify-between mb-1.5' },
-          h('span', { className: 'text-[10px] font-mono tracking-widest text-[var(--champagne-light,var(--champagne))] uppercase font-semibold' }, 'USER QUESTION'),
-          onTogglePin && h('button', {
-            type: 'button',
-            onClick: () => onTogglePin({ question: displayQuestion, database_id, verification_status: verification?.status }),
-            title: isPinned ? 'Unpin query' : 'Pin query',
-            className: `p-1.5 rounded-lg transition flex items-center space-x-1 text-[10px] font-mono ${isPinned ? 'bg-[var(--champagne-dim)] text-[var(--champagne)] border border-[var(--champagne-border)]' : 'text-[var(--text-muted)] hover:text-[var(--champagne)] hover:bg-[var(--bg-surface-soft)]'}`
-          },
-            h(Icon, { name: 'pin', className: 'w-3.5 h-3.5' }),
-            h('span', null, isPinned ? 'Pinned' : 'Pin')
-          )
-        ),
-        h('p', { className: 'text-sm font-semibold text-[var(--text-primary)] leading-snug' },
-          `"${displayQuestion}"`
-        ),
-        h('div', { className: 'mt-2 flex items-center space-x-2 text-[11px] font-mono text-[var(--text-muted)]' },
-          h(Icon, { name: 'database', className: 'w-3 h-3 text-[var(--champagne)]' }),
-          h('span', null, database_id),
-          h('span', null, '·'),
-          h('span', null, `${execution_time_ms}ms`)
-        )
-      ),
-
-      // ── SECTION 2: TRUSTED ANSWER ───────────────────────────────────────
-      h('div', { className: 'px-5 py-4 border-b border-[var(--border-subtle)]' },
-        h('div', { className: 'flex items-center space-x-2 mb-2' },
-          h('span', { className: 'text-[10px] font-mono tracking-widest text-[var(--champagne-light,var(--champagne))] uppercase font-semibold' }, 'TRUSTED ANSWER')
-        ),
-        isEmpty
-          ? h('div', { className: 'flex items-center space-x-2.5 py-2.5 px-3.5 rounded-xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]' },
-              h(Icon, { name: 'shieldCheck', className: 'w-4 h-4 text-[var(--verified)] shrink-0' }),
-              h('p', { className: 'text-sm font-medium text-[var(--text-primary)]' }, 'No matching records (0 rows).')
-            )
-          : h('div', { className: 'text-sm font-light text-[var(--text-primary)] leading-relaxed' },
-              h(MarkdownEditorial, { text: natural_answer, rows, columns })
-            ),
-        // ── CLAIM RECEIPTS (right below Trusted Answer) ─────────────────────
+      h('div', { className: 'answer-main' },
+        h(MarkdownEditorial,{text:natural_answer,rows,columns}),
+        h(VerificationBadge,{verification,security:result.security}),
+        h('small',null,'Execution '+execution_time_ms+' ms · Verification '+result.verification_latency_ms+' ms · '+(result.provider_used||'Provider unavailable').replaceAll('_',' ')),
+        result.repair_status==='REPAIRED'&&badge('REPAIRED'),
+        result.semantic_verdict!=='ALIGNED'&&badge(result.semantic_verdict),
+        result.counterfactual?.status==='COUNTEREXAMPLE'&&badge('COUNTEREXAMPLE'),
+        children,
         SHOW_CLAIMS && h(ClaimReceipts, {
           claims: result.claims ?? verification?.claims,
           onSelectClaim: handleSelectProofClaim,
@@ -1052,7 +1217,8 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
 
       // ── SECTION 3: VERIFICATION STATUS & INTEGRITY LINTS ───────────────
       h('div', { className: 'px-5 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] space-y-2.5' },
-        h(VerificationBadge, { verification }),
+        h('details',{onToggle:e=>{const open=e.currentTarget.open;setOpenDrawers(old=>({...old,trace:open}))}},h('summary',null,'Inspect verification trace'),openDrawers.trace&&h(Trace,{r:result}),openDrawers.trace&&h(IntentPanel, { data: result })),
+        result.evidence_dna && h(EvidenceDNA,{key:result.evidence_dna.signature,receipt:result.evidence_dna}),
         integrity_lints && integrity_lints.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-2 pt-1' },
           integrity_lints.map((lint, lIdx) =>
             h('span', {
@@ -1092,7 +1258,7 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
               className: 'btn-ghost-luxury px-2.5 py-1.5 rounded-lg text-[11px] font-semibold'
             }, 'JSON'),
             h('button', {
-              id: 'download-trust-receipt-btn',
+              'aria-label':'Download trust receipt',
               onClick: exportTrustReceipt,
               className: 'flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--champagne-dim)] border border-[var(--champagne-border)] text-[var(--champagne-light,var(--champagne))] hover:bg-[rgba(226,194,117,0.2)] transition',
               title: 'Download SHA-256 Tamper-Evident Trust Receipt'
@@ -1149,81 +1315,7 @@ function ResultPanel({ result, activeQuery, exportCSV, exportJSON, showToast, th
 }
 
 // =============================================================================
-// LOADING STATE PANEL
-// =============================================================================
-function LoadingPanel({ stage }) {
-  const stages = [
-    { id: 1, label: 'Analyzing question' },
-    { id: 2, label: 'Checking safety' },
-    { id: 3, label: 'Querying database' },
-    { id: 4, label: 'Verifying answer' },
-  ];
-  return h('div', { className: 'rounded-2xl luxury-card p-8 text-center space-y-5 animate-entrance' },
-    h('div', { className: 'flex justify-center' },
-      h('div', { className: 'w-10 h-10 rounded-full bg-[var(--champagne-dim)] border border-[var(--champagne-border)] flex items-center justify-center' },
-        h('span', { className: 'w-3 h-3 rounded-full bg-[var(--champagne)] animate-ping' })
-      )
-    ),
-    h('div', { className: 'space-y-1' },
-      h('h3', { className: 'text-sm font-semibold text-[var(--text-primary)]' }, 'Processing your question...'),
-      h('p', { className: 'text-xs text-[var(--text-muted)]' }, 'NL Question → Safe SQL → Database Execution → Grounding Verification')
-    ),
-    h('div', { className: 'grid grid-cols-4 gap-1.5' },
-      stages.map(st =>
-        h('div', {
-          key: st.id,
-          className: `p-2 rounded-lg text-[10px] font-mono text-center transition-all ${
-            stage >= st.id
-              ? 'bg-[var(--champagne-dim)] text-[var(--champagne)] border border-[var(--champagne-border)] font-bold'
-              : 'bg-[var(--bg-surface-soft)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
-          }`
-        }, `${st.label}${stage > st.id ? ' ✓' : stage === st.id ? '...' : ''}`)
-      )
-    )
-  );
-}
-
-// =============================================================================
-// IDLE/WELCOME STATE PANEL
-// =============================================================================
-function WelcomePanel({ dbName }) {
-  return h('div', { className: 'rounded-2xl luxury-card p-8 space-y-6 flex flex-col justify-center min-h-[340px]' },
-    h('div', { className: 'space-y-2' },
-      h('div', { className: 'inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-[var(--verified-bg)] border border-[var(--verified-border)] text-[10px] font-mono text-[var(--verified)] font-bold' },
-        h('span', { className: 'w-1.5 h-1.5 rounded-full bg-[var(--verified)] animate-pulse-subtle' }),
-        h('span', null, 'READY TO QUERY')
-      ),
-      h('h2', { className: 'font-serif-luxury text-2xl font-normal text-[var(--text-primary)]' }, 'ASK YOUR DATA'),
-      h('p', { className: 'text-xs text-[var(--text-secondary)] leading-relaxed max-w-sm' },
-        'Ask a question in plain English and get an answer grounded in your database. Every claim is verified against actual query results.'
-      )
-    ),
-    h('div', { className: 'grid grid-cols-3 gap-3' },
-      [
-        { icon: 'sparkles', label: 'Natural Language', desc: 'Ask in plain English' },
-        { icon: 'shieldCheck', label: 'Evidence Grounded', desc: 'Verified against database evidence' },
-        { icon: 'database', label: 'Local Database', desc: 'Direct SQL execution' },
-      ].map((f, i) =>
-        h('div', { key: i, className: 'p-3.5 rounded-xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] space-y-1.5 text-center' },
-          h('div', { className: 'flex justify-center' },
-            h(Icon, { name: f.icon, className: 'w-4 h-4 text-[var(--champagne)]' })
-          ),
-          h('p', { className: 'text-[11px] font-semibold text-[var(--text-primary)]' }, f.label),
-          h('p', { className: 'text-[10px] text-[var(--text-muted)]' }, f.desc)
-        )
-      )
-    ),
-    h('div', { className: 'flex items-center space-x-2 text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-surface-soft)] px-3 py-2 rounded-lg border border-[var(--border-subtle)]' },
-      h(Icon, { name: 'database', className: 'w-3.5 h-3.5 text-[var(--champagne)]' }),
-      h('span', null, 'Connected: '),
-      h('span', { className: 'text-[var(--text-primary)] font-semibold' }, dbName)
-    )
-  );
-}
-
-// =============================================================================
-// ERROR STATE PANEL
-// =============================================================================
+// Errors remain attached to their original conversation turn.
 function ErrorPanel({ message, onRetry }) {
   const [showDetail, setShowDetail] = useState(false);
   return h('div', { className: 'rounded-2xl luxury-card p-6 space-y-3 border-l-4 border-l-[var(--danger)] animate-entrance' },
@@ -1249,63 +1341,29 @@ function ErrorPanel({ message, onRetry }) {
 // =============================================================================
 // DEMO LAB — collapsible, dynamically updates based on active database
 // =============================================================================
-function DemoLab({ activeDb, onRunQuery }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const scenarios = (DEMO_SCENARIOS_BY_DB && DEMO_SCENARIOS_BY_DB[activeDb]) || (
-    CURATED_PROMPTS[activeDb] ? CURATED_PROMPTS[activeDb].map((q, idx) => ({ label: `Query #${idx + 1}`, query: q })) : (DEMO_SCENARIOS_BY_DB ? DEMO_SCENARIOS_BY_DB.college_records : [])
-  );
-  return h('div', { className: 'rounded-xl border border-[var(--border-subtle)] overflow-hidden' },
-    h('button', {
-      onClick: () => setIsOpen(v => !v),
-      className: 'w-full px-4 py-3 flex items-center justify-between bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-soft)] transition text-left'
-    },
-      h('div', { className: 'flex items-center space-x-2' },
-        h(Icon, { name: 'flask', className: 'w-3.5 h-3.5 text-[var(--champagne)]' }),
-        h('span', { className: 'text-xs font-semibold text-[var(--text-primary)]' }, 'Demo Lab'),
-        h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)]' }, `${scenarios.length} scenarios`)
-      ),
-      h(Icon, { name: isOpen ? 'chevronDown' : 'chevronRight', className: 'w-3.5 h-3.5 text-[var(--text-muted)]' })
-    ),
-    isOpen && h('div', { className: 'px-4 py-3 bg-[var(--bg-surface-soft)] border-t border-[var(--border-subtle)] space-y-1.5' },
-      h('p', { className: 'text-[10px] text-[var(--text-muted)] font-mono pb-1' }, 'Click to run against live backend →'),
-      scenarios.map((d, i) =>
-        h('button', {
-          key: i,
-          onClick: () => onRunQuery(d.query, activeDb),
-          className: 'w-full text-left flex items-center justify-between px-2.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--champagne-border)] hover:bg-[var(--bg-surface-hover)] transition group text-xs'
-        },
-          h('div', { className: 'flex items-center space-x-2 min-w-0' },
-            h('span', { className: 'text-[10px] font-mono text-[var(--champagne)] font-bold shrink-0' }, `#${i + 1}`),
-            h('span', { className: 'text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] truncate font-medium' }, d.query)
-          ),
-          h(Icon, { name: 'arrowUpRight', className: 'w-3 h-3 text-[var(--text-muted)] group-hover:text-[var(--champagne)] shrink-0 ml-2' })
-        )
-      )
-    )
-  );
-}
-
-// =============================================================================
-// HALLUCINATION LAB — verification testing workspace
-// =============================================================================
-function HallucinationLabWorkspace({ activeDb, databases, showToast }) {
+function HallucinationLabWorkspace({ changeDb, activeDb, databases, showToast }) {
   const [benchmarks, setBenchmarks] = useState([]);
   const [telemetry, setTelemetry] = useState(null);
   const [selectedBenchmark, setSelectedBenchmark] = useState(null);
   const [testQuestion, setTestQuestion] = useState("Who has the highest attendance?");
   const [testAnswer, setTestAnswer] = useState("Arun has 96% attendance and is the best student in the college with 100% scholarship.");
-  const [testDb, setTestDb] = useState("college_records");
+  const testDb = activeDb;
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState(null);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/hallucination/benchmarks`).then(r => r.ok ? r.json() : null).then(d => {
-      if (d?.scenarios) { setBenchmarks(d.scenarios); if (d.scenarios[0]) loadBenchmark(d.scenarios[0]); }
+      if (d?.scenarios) { setBenchmarks(d.scenarios);  }
     }).catch(() => {});
     fetch(`${API_BASE}/api/hallucination/telemetry`).then(r => r.ok ? r.json() : null).then(d => { if (d) setTelemetry(d); }).catch(() => {});
   }, []);
 
-  const loadBenchmark = (sc) => { setSelectedBenchmark(sc); setTestQuestion(sc.question); setTestAnswer(sc.hallucinated_answer); setTestDb(sc.database_id); setEvaluationResult(null); };
+  useEffect(()=>{
+    const first=benchmarks.find(s=>s.database_id===activeDb);
+    if(selectedBenchmark?.database_id===activeDb)return;
+    setSelectedBenchmark(first||null);setTestQuestion(first?.question||'');setTestAnswer(first?.hallucinated_answer||'');setEvaluationResult(null);
+  },[activeDb,benchmarks])
+  const loadBenchmark = (sc) => { setSelectedBenchmark(sc); setTestQuestion(sc.question); setTestAnswer(sc.hallucinated_answer); if(sc.database_id!==activeDb) changeDb(sc.database_id); setEvaluationResult(null); };
 
   const handleEvaluate = async () => {
     setIsEvaluating(true); setEvaluationResult(null);
@@ -1316,18 +1374,14 @@ function HallucinationLabWorkspace({ activeDb, databases, showToast }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Evaluation failed");
-      setEvaluationResult(data);
+      setEvaluationResult({...data,db:testDb,question:testQuestion,answer:testAnswer});
     } catch (err) { showToast(`Error: ${err.message}`); } finally { setIsEvaluating(false); }
   };
 
   return h('div', { className: 'space-y-6 animate-entrance' },
     h('div', { className: 'p-5 rounded-2xl luxury-card border-l-4 border-l-[var(--champagne)] space-y-1' },
-      h('div', { className: 'inline-flex items-center space-x-2 px-2.5 py-1 rounded-full bg-[var(--champagne-dim)] text-[var(--champagne)] text-[10px] font-mono font-semibold uppercase tracking-widest' },
-        h(Icon, { name: 'shieldZap', className: 'w-3 h-3' }),
-        h('span', null, 'HALLUCINATION LAB')
-      ),
-      h('h2', { className: 'font-serif-luxury text-2xl font-normal text-[var(--text-primary)]' }, 'Hallucination Lab — Active Grounding & Verification Testing'),
-      h('p', { className: 'text-xs text-[var(--text-secondary)]' }, 'Submit a question + candidate answer. The verification shield audits whether candidate claims are grounded in actual database evidence.')
+      h('h2', { className: 'font-serif-luxury text-2xl font-normal text-[var(--text-primary)]' }, 'Hallucination Lab'),
+      h('p', { className: 'text-xs text-[var(--text-secondary)]' }, 'Test answers against database evidence.')
     ),
 
     h('div', { className: 'grid grid-cols-1 lg:grid-cols-5 gap-6' },
@@ -1335,7 +1389,7 @@ function HallucinationLabWorkspace({ activeDb, databases, showToast }) {
       // Left: form
       h('div', { className: 'lg:col-span-2 space-y-4' },
         benchmarks.length > 0 && h('div', { className: 'luxury-card rounded-2xl p-4 space-y-2' },
-          h('span', { className: 'text-[10px] font-mono text-[var(--champagne)] uppercase font-bold' }, `${benchmarks.length} Attack Benchmarks`),
+          h('span', { className: 'text-[10px] font-mono text-[var(--champagne)] uppercase font-bold' }, `${benchmarks.length} Examples`),
           h('div', { className: 'space-y-1.5 max-h-52 overflow-y-auto' },
             benchmarks.map(sc =>
               h('button', {
@@ -1356,8 +1410,8 @@ function HallucinationLabWorkspace({ activeDb, databases, showToast }) {
           h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)] uppercase font-semibold' }, 'Test Input'),
           h('div', { className: 'space-y-1' },
             h('label', { className: 'text-[10px] font-mono text-[var(--text-muted)] uppercase font-semibold' }, 'Database'),
-            h('select', { value: testDb, onChange: e => setTestDb(e.target.value), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs font-medium text-[var(--text-primary)] outline-none' },
-              databases.filter(d => d.id === 'college_records').concat(databases.filter(d => d.id !== 'college_records' && !d.id.startsWith('csv_'))).map(d => h('option', { key: d.id, value: d.id }, d.name))
+            h('select', { 'aria-label':'Scenario database',value: testDb, onChange: e => changeDb(e.target.value), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs font-medium text-[var(--text-primary)] outline-none' },
+              databases.map(d => h('option', { key: d.id, value: d.id }, d.name))
             )
           ),
           h('div', { className: 'space-y-1' },
@@ -1365,23 +1419,23 @@ function HallucinationLabWorkspace({ activeDb, databases, showToast }) {
             h('input', { type: 'text', value: testQuestion, onChange: e => setTestQuestion(e.target.value), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs text-[var(--text-primary)] outline-none' })
           ),
           h('div', { className: 'space-y-1' },
-            h('label', { className: 'text-[10px] font-mono text-[var(--text-muted)] uppercase font-semibold' }, 'Candidate Answer (may contain hallucination)'),
+            h('label', { className: 'text-[10px] font-mono text-[var(--text-muted)] uppercase font-semibold' }, 'Candidate answer'),
             h('textarea', { rows: 3, value: testAnswer, onChange: e => setTestAnswer(e.target.value), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-3 text-xs text-[var(--text-primary)] outline-none font-mono leading-relaxed resize-none' })
           ),
-          h('button', { onClick: handleEvaluate, disabled: isEvaluating || !testAnswer.trim(), className: 'btn-champagne w-full py-2.5 rounded-xl text-xs font-bold disabled:opacity-40' },
-            isEvaluating ? 'Running shield...' : 'Run Hallucination Shield'
+          h('button', { onClick: handleEvaluate, disabled: isEvaluating || !testQuestion.trim() || !testAnswer.trim(), className: 'btn-champagne w-full py-2.5 rounded-xl text-xs font-bold disabled:opacity-40' },
+            isEvaluating ? 'Checking…' : 'Check answer'
           )
         )
       ),
 
       // Right: result
       h('div', { className: 'lg:col-span-3' },
-        evaluationResult ? h('div', { className: 'luxury-card rounded-2xl p-5 space-y-4 animate-entrance' },
+        evaluationResult?.db===testDb && evaluationResult.question===testQuestion && evaluationResult.answer===testAnswer ? h('div', { className: 'luxury-card rounded-2xl p-5 space-y-4 animate-entrance' },
           h('div', { className: `flex items-center space-x-3 p-3 rounded-xl border ${evaluationResult.hallucination_detected ? 'bg-[var(--danger-bg)] border-[var(--danger-border)]' : 'bg-[var(--verified-bg)] border-[var(--verified-border)]'}` },
             h(Icon, { name: evaluationResult.hallucination_detected ? 'shieldAlert' : 'shieldCheck', className: `w-5 h-5 ${evaluationResult.hallucination_detected ? 'text-[var(--danger)]' : 'text-[var(--verified)]'}` }),
             h('div', null,
-              h('p', { className: 'text-sm font-bold text-[var(--text-primary)]' }, evaluationResult.hallucination_detected ? 'Hallucination Intercepted' : 'Grounded & Verified in Evidence'),
-              h('p', { className: 'text-[11px] font-mono text-[var(--text-muted)]' }, `Risk: ${evaluationResult.hallucination_risk_pct}% • ${evaluationResult.execution_time_ms}ms`)
+              h('p', { className: 'text-sm font-bold text-[var(--text-primary)]' }, evaluationResult.hallucination_detected ? 'Hallucination Detected' : 'Supported by evidence'),
+              h('p', { className: 'text-[11px] font-mono text-[var(--text-muted)]' }, `Risk heuristic ${evaluationResult.hallucination_risk_pct}/100 • ${evaluationResult.execution_time_ms}ms`)
             )
           ),
           h('p', { className: 'text-xs text-[var(--text-primary)] leading-relaxed' }, evaluationResult.reason),
@@ -1399,10 +1453,10 @@ function HallucinationLabWorkspace({ activeDb, databases, showToast }) {
           h('div', { className: 'w-10 h-10 rounded-full bg-[var(--champagne-dim)] border border-[var(--champagne-border)] flex items-center justify-center' },
             h('span', { className: 'w-3 h-3 rounded-full bg-[var(--champagne)] animate-ping' })
           ),
-          h('p', { className: 'text-sm font-semibold text-[var(--text-primary)]' }, 'Running 6-layer hallucination shield...')
+          h('p', { className: 'text-sm font-semibold text-[var(--text-primary)]' }, 'Checking claims…')
         ) : h('div', { className: 'luxury-card rounded-2xl p-8 space-y-4 text-center' },
           h(Icon, { name: 'shieldZap', className: 'w-8 h-8 text-[var(--champagne)] mx-auto' }),
-          h('h3', { className: 'font-serif-luxury text-lg text-[var(--text-primary)]' }, 'HOW THE SHIELD INTERCEPTS HALLUCINATIONS'),
+          h('h3', { className: 'font-serif-luxury text-lg text-[var(--text-primary)]' }, 'What gets checked'),
           h('div', { className: 'grid grid-cols-2 gap-2 text-left' },
             [
               { num: '01', title: 'Zero-Row Guard', desc: 'Blocks invented records when DB returns 0 rows' },
@@ -1559,242 +1613,151 @@ function AuditAnswerWorkspace({ activeDb, databases, showToast }) {
 // MAIN APP
 // =============================================================================
 function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('neura_theme') || 'dark');
-  const [databases, setDatabases] = useState([]);
-  const [activeDb, setActiveDb] = useState("college_records");
-  const [schemaData, setSchemaData] = useState(null);
-  const [schemasByDb, setSchemasByDb] = useState({});
-  const [expandedTables, setExpandedTables] = useState({});
-  const [exploreFilterDb, setExploreFilterDb] = useState("all");
-  const [activeTab, setActiveTab] = useState("ask");
-  const [toastMessage, setToastMessage] = useState(null);
-
-  const [inputQuery, setInputQuery] = useState("");
-  const [isListening, setIsListening] = useState(false);
-  const [directSqlMode, setDirectSqlMode] = useState(false);
-
-  // Query state model: 'idle' | 'loading' | 'success' | 'empty' | 'error'
-  const [queryState, setQueryState] = useState('idle');
-  const [analysisStage, setAnalysisStage] = useState(0);
-  const [currentResult, setCurrentResult] = useState(null);
-  const [activeQuery, setActiveQuery] = useState(null); // Question tied to currentResult
-  const [queryError, setQueryError] = useState(null);
-
-  // Race condition guard: only apply the result that belongs to the latest request
-  const activeRequestRef = useRef(0);
-  const recognitionRef = useRef(null);
-  const csvInputRef = useRef(null);
-  const resultPanelRef = useRef(null);
-  const [loadedCsvLabel, setLoadedCsvLabel] = useState(null);
-  const [showDemoPopover, setShowDemoPopover] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
-  const [pinnedQueries, setPinnedQueries] = useState(() => {
-    try {
-      const saved = localStorage.getItem('neura_pinned_queries');
-      return saved ? JSON.parse(saved) : [];
-    } catch { return []; }
-  });
-
-  const [queryHistory, setQueryHistory] = useState([]);
-  const [settingsData, setSettingsData] = useState({
-    llm_provider: "offline",
-    model_name: "gemini-2.5-flash",
-    gemini_key_input: "",
-    openai_key_input: ""
-  });
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState(null);
-
-  // Theme sync
-  useEffect(() => {
-    document.documentElement.className = theme;
-    localStorage.setItem('neura_theme', theme);
-  }, [theme]);
-
-  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
-
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
-  // Init
-  useEffect(() => { fetchDatabases(); fetchSettings(); fetchHistory(); }, []);
-  useEffect(() => { if (activeDb) fetchSchema(activeDb); }, [activeDb]);
-
-  const fetchDatabases = async () => {
-    try { const r = await fetch(`${API_BASE}/api/databases`); if (r.ok) setDatabases(await r.json()); } catch (e) { console.error(e); }
-  };
-  const fetchSchema = async (dbId) => {
-    try {
-      const r = await fetch(`${API_BASE}/api/databases/${dbId}/schema`);
-      if (r.ok) {
-        const data = await r.json();
-        setSchemaData(data);
-        setSchemasByDb(prev => ({ ...prev, [dbId]: data }));
-      }
-    } catch (e) { console.error(e); }
-  };
-  const fetchSettings = async () => {
-    try { const r = await fetch(`${API_BASE}/api/settings`); if (r.ok) { const d = await r.json(); setSettingsData(prev => ({ ...prev, ...d })); } } catch (e) { console.error(e); }
-  };
-  const fetchHistory = async () => {
-    try { const r = await fetch(`${API_BASE}/api/history`); if (r.ok) setQueryHistory(await r.json()); } catch (e) { console.error(e); }
-  };
-
-  // ==========================================================================
-  // QUERY SUBMISSION — with race condition guard
-  // ==========================================================================
-  const handleSendQuery = useCallback(async (queryText, targetDbOverride) => {
-    const textToRun = (queryText !== undefined ? queryText : inputQuery || "").trim();
-    if (!textToRun) return;
-
-    const dbToUse = targetDbOverride || activeDb;
-
-    // Claim this request slot
-    const requestId = ++activeRequestRef.current;
-
-    // Immediately clear old state, clear the input bar, set the question we're answering
-    setActiveQuery(textToRun);
-    setInputQuery("");
-    setCurrentResult(null);
-    setQueryError(null);
-    setQueryState('loading');
-    setAnalysisStage(1);
-
-    const t1 = setTimeout(() => setAnalysisStage(2), 200);
-    const t2 = setTimeout(() => setAnalysisStage(3), 450);
-    const t3 = setTimeout(() => setAnalysisStage(4), 700);
-
-    try {
-      const payload = {
-        question: textToRun,
-        database_id: dbToUse,
-        provider: settingsData.llm_provider,
-        api_key: settingsData.llm_provider === "gemini"
-          ? settingsData.gemini_key_input
-          : settingsData.openai_key_input,
-        model_name: settingsData.model_name,
-        custom_sql: directSqlMode ? textToRun : null,
-      };
-
-      const res = await fetch(`${API_BASE}/api/query`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-
-      // Discard stale responses — only the latest request wins
-      if (requestId !== activeRequestRef.current) return;
-
-      if (!res.ok) throw new Error(data.detail || "Query execution failed.");
-
-      setCurrentResult(data);
-      setQueryState(data.row_count === 0 ? 'empty' : 'success');
-      fetchHistory();
-    } catch (err) {
-      if (requestId !== activeRequestRef.current) return;
-      setQueryError(err.message);
-      setQueryState('error');
-      showToast(`Error: ${err.message}`);
-    } finally {
-      clearTimeout(t1); clearTimeout(t2); clearTimeout(t3);
-      if (requestId === activeRequestRef.current) {
-        setAnalysisStage(0);
-        setQueryState(s => s === 'loading' ? 'idle' : s);
-      }
+  const archive=useConversations()
+  const [theme,setTheme]=useState(()=>document.documentElement.className==='light'?'light':'dark')
+  const [compact,shrink]=useState(()=>preference('nx.compact')==='1')
+  const [mobile,narrow]=useState(()=>matchMedia('(max-width: 900px)').matches)
+  const [drawer,showDrawer]=useState(false)
+  const [library,showLibrary]=useState('')
+  const [help,showHelp]=useState(false)
+  const [databases,setDatabases]=useState([])
+  const [activeDb,setActiveDb]=useState('college_records')
+  const [schemasByDb,setSchemasByDb]=useState({})
+  const [expandedTables,setExpandedTables]=useState({})
+  const [exploreFilterDb,setExploreFilterDb]=useState('all')
+  const [catalogText,searchCatalog]=useState('')
+  const [activeTab,setActiveTab]=useState('overview')
+  const [toastMessage,setToastMessage]=useState('')
+  const [inputQuery,setInputQuery]=useState('')
+  const [directSqlMode,setDirectSqlMode]=useState(false)
+  const [pending,setPending]=useState('')
+  const request=useRef(null)
+  const [queryHistory,setQueryHistory]=useState(null)
+  const [settingsData,setSettingsData]=useState({llm_provider:'offline',model_name:'gemini-2.5-flash',gemini_key_input:'',openai_key_input:''})
+  const [draft,setDraft]=useState(null)
+  const isSettingsOpen=!!draft
+  const setIsSettingsOpen=open=>setDraft(open?{...settingsData}:null)
+  const [uploadStatus,setUploadStatus]=useState(null)
+  const [guided,guide]=useState(false)
+  const [legacy,updateLegacy]=useState(()=>{
+    try{return JSON.parse(preference('neura_pinned_queries','[]')).filter(p=>p?.question)}catch{return []}
+  })
+  const visibleDatabases=databases
+  const navItems=Object.fromEntries(Object.entries(destinations).map(([k,[label]])=>[k,label]))
+  const thread=archive.thread
+  const last=thread?.messages.at(-1)
+  const currentResult=last?.result
+  const activeQuery=last?.expanded||last?.question
+  const schemaData=schemasByDb[activeDb]
+  const toastTimer=useRef(null)
+  function showToast(msg){
+    clearTimeout(toastTimer.current)
+    setToastMessage(msg)
+    toastTimer.current=setTimeout(()=>setToastMessage(''),3200)
+  }
+  function toggleTheme(){
+    const next=theme==='dark'?'light':'dark'
+    document.documentElement.className=next
+    setTheme(next)
+    if(!remember('neura_theme',next))showToast('Theme change lasts for this tab only.')
+  }
+  async function api(path){
+    const r=await fetch('/api/'+path,{cache:'no-store'})
+    if(!r.ok)throw Error('Service unavailable')
+    return r.json()
+  }
+  const fetchDatabases=()=>api('databases').then(setDatabases).catch(()=>showToast('Database catalog unavailable.'))
+  const fetchSettings=()=>api('settings').then(data=>setSettingsData(old=>({...old,...data}))).catch(()=>showToast('Settings unavailable.'))
+  const fetchHistory=()=>api('history').then(setQueryHistory).catch(()=>setQueryHistory(null))
+  useEffect(()=>{
+    fetchDatabases();fetchSettings();fetchHistory()
+    const media=matchMedia('(max-width: 900px)')
+    const resize=()=>{narrow(media.matches);showDrawer(false)}
+    media.addEventListener('change',resize)
+    return ()=>media.removeEventListener('change',resize)
+  },[])
+  useEffect(()=>{
+    if(!archive.ready)return
+    if(thread){setActiveDb(thread.db);setActiveTab('ask')}
+  },[archive.ready])
+  useEffect(()=>{
+    if(!databases.length)return
+    const ids=activeTab==='explore'?databases.map(d=>d.id):[activeDb]
+    let live=true
+    for(const id of ids){
+      if(!databases.some(d=>d.id===id))continue
+      api('databases/'+encodeURIComponent(id)+'/schema').catch(()=>null).then(data=>{
+        if(live)setSchemasByDb(prev=>({...prev,[id]:data}))
+      })
     }
-  }, [inputQuery, activeDb, settingsData, directSqlMode]);
-
-  // Voice input with SpeechRecognition, visual states, and safe error handling
-  const handleVoiceToggle = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      showToast("Voice recognition is not supported in this browser. Please use Chrome, Edge, or Safari.");
-      return;
-    }
-
-    if (isListening) {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch (e) {
-          // Ignore stop/abort error
-        }
-      }
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRecognition();
-      recognition.lang = 'en-US';
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-
-      recognition.onstart = () => {
-        setIsListening(true);
-        showToast("🎙️ Listening... Speak your query now.");
-      };
-
-      recognition.onresult = (event) => {
-        let transcript = "";
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          transcript += event.results[i][0].transcript;
-        }
-        if (transcript) {
-          setInputQuery(transcript);
-        }
-        if (event.results[0] && event.results[0].isFinal) {
-          setIsListening(false);
-          const finalPrompt = event.results[0][0].transcript.trim();
-          setInputQuery(finalPrompt);
-          if (finalPrompt.length > 2) {
-            handleSendQuery(finalPrompt);
-          }
-        }
-      };
-
-      recognition.onerror = (event) => {
-        setIsListening(false);
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          showToast("Microphone permission was denied. Please allow microphone access.");
-        } else if (event.error === 'no-speech') {
-          showToast("No speech detected. Please try again.");
-        } else if (event.error !== 'aborted') {
-          showToast(`Voice input notice: ${event.error}`);
-        }
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch (err) {
-      setIsListening(false);
-      showToast("Unable to start voice recognition: " + (err.message || "Unknown error"));
-    }
-  };
-
-  // Export
-  const exportCSV = () => {
-    if (!currentResult?.rows?.length) return;
-    const { columns, rows } = currentResult;
-    let csv = columns.join(",") + "\n";
-    rows.forEach(r => { csv += columns.map(c => { let v = r[c] === null || r[c] === undefined ? "" : String(r[c]); return (v.includes(",") || v.includes('"')) ? `"${v.replace(/"/g, '""')}"` : v; }).join(",") + "\n"; });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `neura_${activeDb}_${Date.now()}.csv`; a.click();
-    showToast("Exported CSV.");
-  };
-  const exportJSON = () => {
-    if (!currentResult?.rows?.length) return;
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(currentResult.rows, null, 2)], { type: "application/json" })); a.download = `neura_${activeDb}_${Date.now()}.json`; a.click();
-    showToast("Exported JSON.");
-  };
-
+    return ()=>{live=false}
+  },[activeDb,databases,activeTab==='explore'])
+  useEffect(()=>{
+    document.querySelector('main')?.scrollTo(0,0)
+    if(['history','overview'].includes(activeTab))fetchHistory()
+  },[activeTab])
+  function go(id){
+    showDrawer(false)
+    if(id==='settings')setIsSettingsOpen(true)
+    else setActiveTab(id)
+  }
+  function stop(){
+    request.current?.abort()
+    request.current=null
+    if(pending){setInputQuery(pending);showToast('Stopped waiting. Server checks may still finish.')}
+    setPending('')
+  }
+  function switchChat(db,chat=null,view='ask'){
+    stop()
+    archive.focus(chat?.id||'')
+    setActiveDb(db)
+    setInputQuery('')
+    setDirectSqlMode(false)
+    showLibrary('')
+    go(view)
+  }
+  const choose=id=>switchChat(id)
+  const open=t=>switchChat(t.db,t)
+  async function send(question,{sqlMode=false,expanded=null,demo=false}={}){
+    if(!question.trim()||request.current||!archive.ready)return
+    const db=demo?'college_records':activeDb
+    if(!databases.some(d=>d.id===db)){showToast('Database unavailable. Choose another database.');return}
+    const ctrl=request.current=new AbortController()
+    const submitted=(expanded||question).trim()
+    const provider=demo?'offline':settingsData.llm_provider
+    const message={question:question.trim(),expanded,sqlMode,at:Date.now()}
+    setPending(question);setInputQuery('')
+    try{
+      const r=await fetch('/api/query',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({question:submitted,database_id:db,custom_sql:sqlMode?submitted:null,provider,
+          api_key:provider==='gemini'?settingsData.gemini_key_input:provider==='openai'?settingsData.openai_key_input:undefined,model_name:settingsData.model_name})})
+      const data=await r.json()
+      if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Query unavailable.')
+      if(data.database_id!==db)throw Error('Response database does not match this conversation.')
+      if(data.evidence_dna)message.receiptId=JSON.parse(data.evidence_dna.payload).header.receipt_id
+      message.result=data
+    }catch(e){message.error=e.message}
+    if(request.current!==ctrl)return
+    request.current=null
+    archive.append(db,message,demo)
+    setPending('')
+    fetchHistory()
+  }
+  function startDemo(){
+    switchChat('college_records')
+    guide(true)
+    setSettingsData(s=>({...s,llm_provider:'offline'}))
+    send('Who has the highest attendance?',{demo:true})
+  }
+  const receipts=useMemo(()=>{
+    const map=new Map()
+    for(const t of archive.items)for(const m of t.messages)if(m.receiptId)map.set(m.receiptId,m.result.evidence_dna)
+    return map
+  },[archive.items])
+  function showChats(filter){
+    if(pending){showToast('Wait for the query or stop it before editing conversations.');return}
+    if(mobile)showDrawer(true);else shrink(false);showLibrary(filter)
+  }
   const handleCSVUpload = async (e) => {
     const file = e.target.files[0]; if (!file) return;
     const fd = new FormData(); fd.append("file", file);
@@ -1802,536 +1765,54 @@ function App() {
     try {
       const r = await fetch(`${API_BASE}/api/databases/upload-csv`, { method: "POST", body: fd });
       const d = await r.json(); if (!r.ok) throw new Error(d.detail);
-      setUploadStatus(`✅ Imported '${d.table_name}' (${d.row_count} rows)`);
-      setLoadedCsvLabel(file.name);
-      showToast(`Loaded: ${file.name}`);
-      await fetchDatabases(); setActiveDb(d.database_id);
-    } catch (err) { setUploadStatus(`❌ ${err.message}`); showToast(`Error: ${err.message}`); }
+      setUploadStatus(`Imported '${d.table_name}' (${d.row_count} rows)`);
+      await fetchDatabases(); switchChat(d.database_id); setIsSettingsOpen(false);showToast("Loaded: "+file.name);
+    } catch (err) { setUploadStatus(`${err.message}`); showToast(`Error: ${err.message}`); }
     finally { e.target.value = ""; }
   };
 
-  // Aggregate insights
-  const insightsMetrics = useMemo(() => {
-    const total = queryHistory.length;
-    if (!total) return { total: 0, verifiedPct: "—", avgReliability: "—", avgLatency: "—" };
-    const vc = queryHistory.filter(q => q.verification_status === "VERIFIED" || q.verification_status === "MOSTLY VERIFIED").length;
-    return {
-      total,
-      verifiedPct: `${Math.round(vc / total * 100)}%`,
-      avgReliability: (queryHistory.reduce((a, q) => a + (q.reliability_score || 90), 0) / total).toFixed(1),
-      avgLatency: `${Math.round(queryHistory.reduce((a, q) => a + (q.execution_time_ms || 20), 0) / total)} ms`,
-    };
-  }, [queryHistory]);
+  const sidebar=h(Sidebar,{filter:library, legacy,
+      restorePrompt:p=>{switchChat(p.database_id||activeDb);setInputQuery(p.question)},
+      forgetPrompt:p=>{const next=legacy.filter(a=>a!==p);updateLegacy(next);remember('neura_pinned_queries',JSON.stringify(next))},tab:activeTab,go,archive,newChat:()=>choose(activeDb),open,library:showChats,theme,toggle:toggleTheme,
+    compact:!mobile&&compact,collapse:()=>{remember('nx.compact',compact?'0':'1');shrink(!compact)},mobile,close:()=>showDrawer(false)})
+  if(!archive.ready)return h('p',{role:'status'},'Opening workspace…')
+  return h('div',{'data-saving':archive.writes>0,className:'royal'+(compact&&!mobile?' compact':'')},
+    !mobile?sidebar:drawer&&h(Modal,{title:'Navigation',styleName:'drawer',close:()=>showDrawer(false)},sidebar),
+    h('div',{className:'desk'},
+      h(RoyalHeader,{tab:activeTab,db:activeDb,choose:id=>switchChat(id,null,activeTab),databases,provider:settingsData.llm_provider,
+        menu:()=>showDrawer(true),help:()=>showHelp(true),busy:!!pending}),
+      guided&&h('div',{className:'guide'},
+        h('strong',null,'Grand Finale'),
+        ['1 · Ask','2 · Challenge','3 · Repair','4 · Receipt','5 · Evaluate'].map((label,i)=>{
+          const id=['ask','lab','repair','dna','arena'][i]
+          return h('button',{key:id,onClick:()=>go(id),'aria-current':activeTab===id?'step':undefined},label)
+        }),h('button',{onClick:()=>guide(false)},'Exit guide')),
+      archive.problem&&h('p',{role:'alert'},archive.problem),
+      h('main',{className:activeTab==='ask'?'chat-view':'page'},
+        h('div',{className:activeTab==='ask'?'conversation':'page-inner'},
+      activeTab==='overview'&&h(Overview,{startDemo,logs:queryHistory,dbs:visibleDatabases,go,open,archive}),
+      activeTab==='ask'&&h(Chat,{db:activeDb,dbName:databases.find(d=>d.id===activeDb)?.name||activeDb,schema:schemaData,archive,
+        send,loading:!!pending,pending,stop,text:inputQuery,edit:setInputQuery,sqlMode:directSqlMode,mode:setDirectSqlMode,
+        upload:handleCSVUpload,theme,toast:showToast,library:showChats}),
 
-  const dedupedRecentHistory = useMemo(() => {
-    const seen = new Set();
-    const list = [];
-    for (const item of queryHistory) {
-      const q = (item?.question || '').trim().toLowerCase();
-      if (!q) continue;
-      const key = `${(item?.database_id || '').trim().toLowerCase()}::${q}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push(item);
-      if (list.length >= 15) break;
-    }
-    return list;
-  }, [queryHistory]);
-
-  const CANONICAL_DB_IDS = ['college_records', 'ecommerce_store', 'healthcare', 'hospital_records', 'banking_finance'];
-  const canonicalDatabases = databases.filter(d => CANONICAL_DB_IDS.includes(d.id));
-  const customDatabases = databases.filter(d => d.id && (d.id.startsWith('csv_') || d.id.startsWith('custom_')));
-
-  const visibleDatabases = useMemo(() => {
-    const defaultCanonical = [
-      { id: 'college_records', name: 'College & Student Records' },
-      { id: 'ecommerce_store', name: 'E-Commerce Online Store' },
-      { id: 'healthcare', name: 'Hospital & Healthcare Records' },
-      { id: 'hospital_records', name: 'Hospital & Patient Records' },
-      { id: 'banking_finance', name: 'Banking & Finance Analytics' }
-    ];
-
-    const list = [];
-    const seenIds = new Set();
-    const seenNames = new Set();
-
-    // 1. Add canonical databases
-    const canonicalSource = canonicalDatabases.length > 0 ? canonicalDatabases : defaultCanonical;
-    for (const d of canonicalSource) {
-      const cleanName = (d.name || '').toLowerCase().trim();
-      if (!seenIds.has(d.id) && !seenNames.has(cleanName)) {
-        seenIds.add(d.id);
-        seenNames.add(cleanName);
-        list.push(d);
-      }
-    }
-
-    // 2. Add custom / CSV databases (deduplicating by both id and normalized name)
-    // Reverse so the latest uploaded version of a CSV dataset appears
-    for (const d of [...customDatabases].reverse()) {
-      const cleanName = (d.name || '').toLowerCase().trim();
-      if (!seenIds.has(d.id) && !seenNames.has(cleanName)) {
-        seenIds.add(d.id);
-        seenNames.add(cleanName);
-        list.push(d);
-      }
-    }
-
-    return list;
-  }, [databases, canonicalDatabases, customDatabases]);
-
-  const activeDatabaseObj = visibleDatabases.find(d => d.id === activeDb) || visibleDatabases[0];
-  const curatedExamples = CURATED_PROMPTS[activeDb] || CURATED_PROMPTS.college_records;
-
-  // Preload schemas for all visible databases when Data Library is opened
-  useEffect(() => {
-    if (activeTab !== 'explore' || visibleDatabases.length === 0) return;
-    const missing = visibleDatabases.filter(db => !schemasByDb[db.id]);
-    if (missing.length === 0) return;
-    Promise.all(
-      missing.map(async db => {
-        try {
-          const r = await fetch(`${API_BASE}/api/databases/${db.id}/schema`);
-          if (r.ok) {
-            const data = await r.json();
-            return [db.id, data];
-          }
-        } catch (e) { console.error(e); }
-        return null;
-      })
-    ).then(entries => {
-      const updates = {};
-      for (const entry of entries) {
-        if (entry) updates[entry[0]] = entry[1];
-      }
-      if (Object.keys(updates).length > 0) {
-        setSchemasByDb(prev => ({ ...prev, ...updates }));
-      }
-    });
-  }, [activeTab, visibleDatabases, schemasByDb]);
-
-  const isQueryPinned = (q, dbId) => pinnedQueries.some(p => p.question === q && (!dbId || p.database_id === dbId));
-  const togglePinQuery = (item) => {
-    if (!item?.question) return;
-    setPinnedQueries(prev => {
-      const exists = prev.some(p => p.question === item.question && p.database_id === (item.database_id || activeDb));
-      const next = exists
-        ? prev.filter(p => !(p.question === item.question && p.database_id === (item.database_id || activeDb)))
-        : [{ question: item.question, database_id: item.database_id || activeDb, verification_status: item.verification_status || 'VERIFIED' }, ...prev].slice(0, 15);
-      try { localStorage.setItem('neura_pinned_queries', JSON.stringify(next)); } catch {}
-      showToast(exists ? 'Unpinned query.' : 'Pinned query.');
-      return next;
-    });
-  };
-  const handleNewQuery = () => {
-    setActiveTab('ask');
-    setCurrentResult(null);
-    setActiveQuery(null);
-    setInputQuery('');
-    setQueryError(null);
-    setQueryState('idle');
-    setTimeout(() => { const el = document.getElementById('query-input'); if (el) el.focus(); }, 50);
-  };
-  const handleRestoreHistoryQuery = (item) => {
-    if (!item?.question) return;
-    const targetDb = item.database_id && visibleDatabases.some(d => d.id === item.database_id) ? item.database_id : activeDb;
-    setActiveTab('ask');
-    setActiveDb(targetDb);
-    handleSendQuery(item.question, targetDb);
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) setSidebarOpen(false);
-  };
-
-  // ============================================================================
-  // RENDER
-  // ============================================================================
-  const navItems = [
-    { id: 'ask', label: 'ASK', title: 'Ask', icon: 'sparkles' },
-    SHOW_CLAIMS && { id: 'audit', label: 'AUDIT AN ANSWER', title: 'Audit an Answer', icon: 'shieldCheck' },
-    { id: 'hallucination', label: 'HALLUCINATION LAB', title: 'Hallucination Lab', icon: 'shieldZap' },
-    { id: 'explore', label: 'DATA LIBRARY', title: 'Data Library', icon: 'database' },
-    { id: 'history', label: 'AUDIT TRAIL', title: 'Audit Trail', icon: 'history' },
-  ].filter(Boolean);
-
-  const activeNavTitle = (navItems.find(n => n.id === activeTab) || navItems[0]).title;
-
-  return h('div', { className: 'app-shell bg-[var(--bg-base)]' },
-
-    // Toast
-    toastMessage && h('div', { className: 'fixed bottom-6 right-6 z-50 bg-[var(--bg-surface-elevated)] border border-[var(--champagne-border)] text-[var(--text-primary)] text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center space-x-3 animate-entrance' },
-      h('span', { className: 'w-2 h-2 rounded-full bg-[var(--champagne)]' }),
-      h('span', null, toastMessage)
-    ),
-
-    // ── 60px TOP GLASSMORPHIC NAVIGATION BAR ─────────────────────────────────
-    h('header', { className: 'top-nav-glass px-4 lg:px-6 flex items-center justify-between gap-3' },
-      // Left: Sidebar toggle (ASK only) + Brand Wordmark
-      h('div', { className: 'flex items-center space-x-3 shrink-0' },
-        activeTab === 'ask' && h('button', {
-          type: 'button',
-          id: 'sidebar-toggle',
-          onClick: () => setSidebarOpen(v => !v),
-          className: 'p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--champagne-light,var(--champagne))] hover:bg-[var(--bg-surface-soft)] border border-transparent hover:border-[rgba(212,175,55,0.28)] transition',
-          title: sidebarOpen ? 'Collapse history sidebar' : 'Expand history sidebar'
-        }, h(Icon, { name: 'sidebar', className: 'w-4 h-4' })),
-        h('button', {
-          type: 'button',
-          onClick: () => setActiveTab('ask'),
-          className: 'flex flex-col text-left group'
-        },
-          h('span', { className: 'font-serif-luxury font-bold text-sm sm:text-base tracking-[0.16em] text-[var(--text-primary)] group-hover:text-[var(--champagne-light,var(--champagne))] transition leading-none' }, 'NEURA-X'),
-          h('span', { className: 'hidden 2xl:block text-[8px] font-mono tracking-widest text-[var(--champagne)] uppercase font-semibold mt-1' }, 'TRUSTED AI DATABASE ASSISTANT')
-        )
-      ),
-
-      // Center: 6 Navigation Tabs inside subtle pill track
-      h('nav', { className: 'top-nav-pill-track overflow-x-auto max-w-full' },
-        navItems.map(item =>
-          h('button', {
-            key: item.id,
-            id: `nav-${item.id}`,
-            type: 'button',
-            onClick: () => setActiveTab(item.id),
-            className: `top-nav-pill ${activeTab === item.id ? 'active' : ''}`
-          },
-            h(Icon, { name: item.icon, className: `w-3.5 h-3.5 shrink-0 ${activeTab === item.id ? 'text-[#D4AF37]' : ''}` }),
-            h('span', null, item.label)
-          )
-        )
-      ),
-
-      // Right: Database selector, ACTIVE pill, Theme toggle, Settings
-      h('div', { className: 'flex items-center space-x-2 shrink-0' },
-        h('div', { className: 'flex items-center space-x-1.5 bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] hover:border-[var(--champagne-border)] transition rounded-lg px-2.5 py-1.5' },
-          h(Icon, { name: 'database', className: 'w-3.5 h-3.5 text-[var(--champagne)] shrink-0' }),
-          h('span', { className: 'hidden 2xl:inline text-[9px] font-mono font-bold text-[var(--champagne-light,var(--champagne))] uppercase mr-1' }, 'DATABASE'),
-          h('select', {
-            id: 'db-selector',
-            value: activeDb,
-            onChange: (e) => { setActiveDb(e.target.value); setCurrentResult(null); setQueryState('idle'); setActiveQuery(null); },
-            className: 'bg-transparent text-xs font-semibold text-[var(--text-primary)] outline-none cursor-pointer max-w-[120px] sm:max-w-[145px] truncate'
-          }, visibleDatabases.map(db => h('option', { key: db.id, value: db.id }, db.name)))
-        ),
-        h('div', { className: 'hidden md:flex items-center space-x-1.5 bg-[var(--verified-bg)] border border-[var(--verified-border)] px-2.5 py-1.5 rounded-lg' },
-          h('span', { className: 'w-1.5 h-1.5 rounded-full bg-[var(--verified)] animate-pulse-subtle' }),
-          h('span', { className: 'text-[9px] font-mono font-bold text-[var(--verified)] uppercase' }, 'ACTIVE')
-        ),
-        h('button', {
-          id: 'theme-toggle',
-          type: 'button',
-          onClick: toggleTheme,
-          className: 'p-2 rounded-lg bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] hover:border-[rgba(212,175,55,0.32)] text-[var(--champagne)] transition',
-          title: theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'
-        }, h(Icon, { name: theme === 'dark' ? 'sun' : 'moon', className: 'w-4 h-4' })),
-        h('button', {
-          id: 'settings-btn',
-          type: 'button',
-          onClick: () => setIsSettingsOpen(!isSettingsOpen),
-          className: 'p-2 rounded-lg bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] hover:border-[rgba(212,175,55,0.32)] text-[var(--text-secondary)] hover:text-[var(--champagne-light,var(--champagne))] transition',
-          title: 'Settings'
-        }, h(Icon, { name: 'settings', className: 'w-4 h-4' }))
-      )
-    ),
-
-    // ── BODY ROW (calc(100vh - 60px)) ────────────────────────────────────────
-    h('div', { className: 'app-body-row' },
-
-      // Mobile sidebar backdrop (ASK only)
-      activeTab === 'ask' && sidebarOpen && h('div', {
-        onClick: () => setSidebarOpen(false),
-        className: 'fixed inset-0 top-[60px] bg-black/50 z-40 lg:hidden'
-      }),
-
-      // ── CONTEXTUAL LEFT SIDEBAR (264px, ONLY ON ASK TAB) ──────────────────
-      activeTab === 'ask' && h('aside', {
-        className: `luxury-sidebar fixed lg:static top-[60px] left-0 z-50 lg:z-30 shrink-0 flex flex-col ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0 collapsed'
-        }`
-      },
-        // + New Query Header
-        h('div', { className: 'px-3.5 pt-4 pb-3 border-b border-[var(--border-subtle)] flex items-center gap-2' },
-          h('button', {
-            type: 'button',
-            id: 'new-query-btn',
-            onClick: handleNewQuery,
-            className: 'btn-new-query flex-1 px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center space-x-2'
-          },
-            h(Icon, { name: 'plus', className: 'w-3.5 h-3.5' }),
-            h('span', null, 'New Query')
-          ),
-          h('button', {
-            type: 'button',
-            onClick: () => setSidebarOpen(false),
-            className: 'lg:hidden p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-            title: 'Close sidebar'
-          }, h(Icon, { name: 'chevronLeft', className: 'w-4 h-4' }))
-        ),
-
-        // Pinned & Recent (Scrollable Middle Section)
-        h('div', { className: 'flex-1 overflow-y-auto sidebar-scroll p-2.5 space-y-4' },
-          // Pinned Queries
-          pinnedQueries.length > 0 && h('div', { className: 'space-y-1' },
-            h('div', { className: 'px-2 py-1 text-[9px] font-mono tracking-widest text-[var(--champagne)] uppercase font-bold' }, 'PINNED'),
-            pinnedQueries.map((item, idx) =>
-              h('div', {
-                key: `pin-${idx}`,
-                className: 'sidebar-history-item group flex items-center justify-between rounded-lg px-2 py-1.5 cursor-pointer'
-              },
-                h('button', {
-                  type: 'button',
-                  onClick: () => handleRestoreHistoryQuery(item),
-                  className: 'flex items-center space-x-2 min-w-0 flex-1 text-left'
-                },
-                  h('span', { className: 'w-1.5 h-1.5 rounded-full bg-[var(--champagne)] shrink-0' }),
-                  h('span', { className: 'text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] truncate' }, item.question)
-                ),
-                h('button', {
-                  type: 'button',
-                  onClick: (e) => { e.stopPropagation(); togglePinQuery(item); },
-                  title: 'Unpin',
-                  className: 'pin-action pinned p-1 text-[var(--champagne)] hover:text-[var(--text-primary)] shrink-0'
-                }, h(Icon, { name: 'pin', className: 'w-3 h-3' }))
-              )
-            )
-          ),
-
-          // Recent History (deduplicated, most recent occurrence at top)
-          h('div', { className: 'space-y-1' },
-            h('div', { className: 'px-2 py-1 text-[9px] font-mono tracking-widest text-[var(--champagne-light,var(--champagne))] uppercase font-bold' }, 'RECENT'),
-            dedupedRecentHistory.length === 0
-              ? h('p', { className: 'px-2 py-1 text-[11px] text-[var(--text-muted)]' }, 'No recent queries')
-              : dedupedRecentHistory.map((item, idx) => {
-                  const isVerified = item.verification_status === 'VERIFIED' || item.verification_status === 'MOSTLY VERIFIED';
-                  const pinned = isQueryPinned(item.question, item.database_id);
-                  return h('div', {
-                    key: item.id || `hist-${idx}`,
-                    className: 'sidebar-history-item group flex items-center justify-between rounded-lg px-2 py-1.5 cursor-pointer'
-                  },
-                    h('button', {
-                      type: 'button',
-                      onClick: () => handleRestoreHistoryQuery(item),
-                      className: 'flex items-center space-x-2 min-w-0 flex-1 text-left'
-                    },
-                      h('span', { className: `w-1.5 h-1.5 rounded-full shrink-0 ${isVerified ? 'bg-[var(--verified)]' : 'bg-[var(--danger)]'}` }),
-                      h('span', { className: 'text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] truncate' }, item.question)
-                    ),
-                    h('button', {
-                      type: 'button',
-                      onClick: (e) => { e.stopPropagation(); togglePinQuery(item); },
-                      title: pinned ? 'Unpin' : 'Pin query',
-                      className: `pin-action ${pinned ? 'pinned text-[var(--champagne)]' : 'text-[var(--text-muted)] hover:text-[var(--champagne)]'} p-1 shrink-0`
-                    }, h(Icon, { name: 'pin', className: 'w-3 h-3' }))
-                  );
-                })
-          )
-        )
-      ),
-
-      // ── RIGHT MAIN WORKSPACE ──────────────────────────────────────────────
-      h('div', { className: 'main-area' },
-
-      // ── MAIN CONTENT ──────────────────────────────────────────────────────
-      h('main', { className: `flex-1 min-h-0 flex flex-col w-full ${activeTab === 'ask' ? '' : 'dashboard-canvas-scroll sidebar-scroll'}` },
-        h('div', { className: activeTab === 'ask' ? 'flex-1 flex flex-col min-h-0 w-full' : 'dashboard-canvas-inner w-full' },
-
-      // =======================================================================
-      // ASK WORKSPACE (Locked 100vh ChatGPT / Gemini 2-Column Layout)
-      // =======================================================================
-      activeTab === 'ask' && h('div', { className: 'animate-entrance flex-1 flex flex-col min-h-0' },
-
-        // Hidden CSV file input for query bar upload
-        h('input', {
-          ref: csvInputRef,
-          type: 'file',
-          accept: '.csv',
-          onChange: handleCSVUpload,
-          className: 'hidden'
-        }),
-
-        // Scrollable Center Area (ONLY this middle container scrolls)
-        h('div', { ref: resultPanelRef, className: 'workspace-scroll sidebar-scroll' },
-          h('div', { className: 'center-answer-container space-y-6' },
-
-            // Empty / Idle State
-            queryState === 'idle' && h('div', { className: 'min-h-[55vh] flex flex-col items-center justify-center py-8 space-y-6' },
-              h('div', { className: 'text-center space-y-2' },
-                h('h1', { className: 'font-serif-luxury text-2xl sm:text-3xl font-normal tracking-[0.06em] text-[var(--text-primary)]' }, 'Ask your database'),
-                h('div', { className: 'inline-flex items-center space-x-2 text-xs font-mono text-[var(--text-muted)]' },
-                  h(Icon, { name: 'database', className: 'w-3.5 h-3.5 text-[var(--champagne)]' }),
-                  h('span', { className: 'text-[var(--text-secondary)] font-medium' }, activeDatabaseObj.name),
-                  h('span', null, '·'),
-                  h('span', null, `${schemaData?.tables?.length || 0} tables`)
-                )
-              ),
-
-              // 2-Column Grid of Clickable Suggested Query Chips
-              h('div', { className: 'w-full max-w-[720px] grid grid-cols-1 sm:grid-cols-2 gap-2.5' },
-                curatedExamples.slice(0, 4).map((ex, idx) =>
-                  h('button', {
-                    key: idx,
-                    type: 'button',
-                    onClick: () => handleSendQuery(ex),
-                    className: 'luxury-card-interactive text-left px-4 py-3 rounded-xl text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-between group'
-                  },
-                    h('span', { className: 'line-clamp-2 font-medium mr-2' }, ex),
-                    h(Icon, { name: 'arrowUpRight', className: 'w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--champagne)] shrink-0' })
-                  )
-                )
-              ),
-
-              // Compact Demo Lab Pill Button
-              h('button', {
-                type: 'button',
-                onClick: () => setShowDemoPopover(v => !v),
-                className: 'inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--champagne-border)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--champagne)] transition'
-              },
-                h(Icon, { name: 'flask', className: 'w-3.5 h-3.5 text-[var(--champagne)]' }),
-                h('span', null, 'Demo Lab'),
-                h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)]' }, `${((DEMO_SCENARIOS_BY_DB && DEMO_SCENARIOS_BY_DB[activeDb]) || curatedExamples).length}`)
-              )
-            ),
-
-            // Loading
-            queryState === 'loading' && h(LoadingPanel, { stage: analysisStage }),
-
-            // Success or empty
-            (queryState === 'success' || queryState === 'empty') && currentResult &&
-              h(ResultPanel, {
-                result: currentResult,
-                activeQuery,
-                exportCSV,
-                exportJSON,
-                showToast,
-                theme,
-                isPinned: isQueryPinned(activeQuery || currentResult.question, currentResult.database_id),
-                onTogglePin: togglePinQuery
-              }),
-
-            // Error
-            queryState === 'error' &&
-              h(ErrorPanel, { message: queryError, onRetry: () => handleSendQuery(activeQuery) })
-          )
-        ),
-
-        // Bottom-Docked Floating Prompt Bar (permanently pinned at bottom)
-        h('div', { className: 'prompt-dock' },
-          h('div', { className: 'w-full max-w-[820px] mx-auto space-y-2 relative' },
-
-          // Demo Lab Popover (when toggled)
-          showDemoPopover && h('div', { className: 'luxury-card rounded-2xl p-3 space-y-1.5 border border-[var(--champagne-border)] animate-entrance' },
-            h('div', { className: 'flex items-center justify-between px-1 pb-1 border-b border-[var(--border-subtle)]' },
-              h('span', { className: 'text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--champagne)]' }, `Demo Lab · ${activeDatabaseObj.name}`),
-              h('button', { type: 'button', onClick: () => setShowDemoPopover(false), className: 'text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1' }, '✕')
-            ),
-            h('div', { className: 'grid grid-cols-1 sm:grid-cols-2 gap-1.5' },
-              ((DEMO_SCENARIOS_BY_DB && DEMO_SCENARIOS_BY_DB[activeDb]) || curatedExamples.map((q, i) => ({ label: `Scenario #${i + 1}`, query: q }))).map((d, i) =>
-                h('button', {
-                  key: i,
-                  type: 'button',
-                  onClick: () => { setShowDemoPopover(false); handleSendQuery(d.query, activeDb); },
-                  className: 'text-left px-3 py-2 rounded-xl bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-surface-hover)] border border-transparent hover:border-[var(--champagne-border)] transition text-xs'
-                },
-                  h('span', { className: 'block font-semibold text-[var(--champagne)] text-[10px] font-mono uppercase' }, d.label),
-                  h('span', { className: 'block text-[var(--text-secondary)] truncate' }, d.query)
-                )
-              )
-            )
-          ),
-
-          // Unobtrusive status & Demo Lab trigger strip right above the prompt bar
-          h('div', { className: 'flex items-center justify-between px-2' },
-            h('div', { className: 'flex items-center space-x-2' },
-              h('button', {
-                type: 'button',
-                onClick: () => setShowDemoPopover(v => !v),
-                className: `inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
-                  showDemoPopover
-                    ? 'bg-[var(--champagne-dim)] border-[var(--champagne-border)] text-[var(--champagne)]'
-                    : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--champagne)] hover:border-[var(--champagne-border)]'
-                }`
-              },
-                h(Icon, { name: 'flask', className: 'w-3 h-3 text-[var(--champagne)]' }),
-                h('span', null, 'Demo Lab')
-              ),
-              loadedCsvLabel && h('div', { className: 'inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-[var(--verified-bg)] border border-[var(--verified-border)] text-[11px] font-mono text-[var(--verified)] font-semibold' },
-                h('span', { className: 'w-1.5 h-1.5 rounded-full bg-[var(--verified)]' }),
-                h('span', null, `Loaded: ${loadedCsvLabel}`)
-              )
-            ),
-            h('button', {
-              type: 'button',
-              onClick: () => setDirectSqlMode(v => !v),
-              title: directSqlMode ? 'Switch to natural language' : 'Switch to direct SQL mode',
-              className: `px-2 py-0.5 rounded-md text-[10px] font-mono transition ${
-                directSqlMode
-                  ? 'bg-[var(--champagne)] text-[#0F172A] font-bold'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`
-            }, directSqlMode ? 'SQL MODE' : 'NL → SQL')
-          ),
-
-          // Sleek Pill-Shaped Input Bar
-          h('div', { className: `floating-prompt-bar rounded-full px-3 py-2 flex items-center space-x-2 ${isListening ? 'ring-2 ring-[var(--champagne)] border-[var(--champagne)]' : ''}` },
-            h('button', {
-              type: 'button',
-              id: 'csv-upload-bar-btn',
-              onClick: () => csvInputRef.current && csvInputRef.current.click(),
-              title: 'Upload CSV',
-              disabled: queryState === 'loading',
-              className: 'p-2 rounded-full transition shrink-0 text-[var(--text-secondary)] hover:text-[var(--champagne)] hover:bg-[var(--bg-surface-soft)] disabled:opacity-40'
-            }, h(Icon, { name: 'paperclip', className: 'w-4 h-4' })),
-
-            h('input', {
-              id: 'query-input',
-              type: 'text',
-              value: inputQuery,
-              onChange: (e) => setInputQuery(e.target.value),
-              onKeyDown: (e) => { if (e.key === 'Enter' && inputQuery.trim() && queryState !== 'loading') handleSendQuery(); },
-              placeholder: isListening ? 'Listening...' : (directSqlMode ? 'Enter SELECT query...' : 'Ask your database anything...'),
-              disabled: queryState === 'loading',
-              className: 'flex-1 min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none font-medium px-1'
-            }),
-
-            h('button', {
-              type: 'button',
-              id: 'voice-input-btn',
-              onClick: handleVoiceToggle,
-              title: isListening ? 'Listening (Click to stop)' : 'Voice input',
-              className: `p-2 rounded-full transition shrink-0 ${isListening ? 'bg-[var(--champagne-dim)] text-[var(--champagne)] border border-[var(--champagne-border)] animate-pulse' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-soft)]'}`
-            },
-              isListening
-                ? h('div', { className: 'flex items-center space-x-0.5 px-0.5' },
-                    h('span', { className: 'w-1 h-3 bg-[var(--champagne)] voice-bar-1 rounded animate-pulse' }),
-                    h('span', { className: 'w-1 h-4 bg-[var(--champagne)] voice-bar-2 rounded animate-pulse' }),
-                    h('span', { className: 'w-1 h-3 bg-[var(--champagne)] voice-bar-3 rounded animate-pulse' })
-                  )
-                : h(Icon, { name: 'mic', className: 'w-4 h-4' })
-            ),
-
-            h('button', {
-              type: 'button',
-              id: 'submit-query',
-              onClick: () => handleSendQuery(),
-              disabled: queryState === 'loading' || !inputQuery.trim(),
-              className: 'btn-champagne p-2.5 rounded-full flex items-center justify-center shrink-0 disabled:opacity-40 disabled:cursor-not-allowed'
-            },
-              queryState === 'loading'
-                ? h('span', { className: 'w-4 h-4 border-2 border-[#0F172A]/30 border-t-[#0F172A] rounded-full animate-spin' })
-                : h(Icon, { name: 'send', className: 'w-4 h-4 text-[#0F172A]' })
-            )
-          )
-        )
-        )
-      ),
-
-      // =======================================================================
-      // DATA LIBRARY
-      // =======================================================================
+      activeTab==='trust'&&h('div',{className:'overview'},h('div',{className:'between'},h('h1',null,'Trust Intelligence'),h('div',{className:'actions'},
+        SHOW_CLAIMS&&h('button',{onClick:()=>go('audit')},'Audit an answer'),
+        h('button',{onClick:()=>go('hallucination')},'Hallucination Lab'))),
+        h(Trace,{r:currentResult}),currentResult?.intent_contract&&h(IntentPanel,{data:currentResult})),
+      ['lab','repair'].includes(activeTab)&&h(SemanticLab,{repair:activeTab==='repair',onRepair:()=>go('repair')}),
+      activeTab==='dna'&&h('div',{className:'box proof'},h('h1',null,'Evidence DNA'),h('p',null,activeQuery?'Source query · '+activeQuery:'Synthetic audits do not issue receipts.'),
+        currentResult?.evidence_dna?h(EvidenceDNA,{key:currentResult.evidence_dna.signature,receipt:currentResult.evidence_dna,expanded:true}):'Run a normal query to issue a receipt.',h(PinnedCheck)),
+      activeTab==='arena'&&h(Arena),
       activeTab === 'explore' && h('div', { className: 'space-y-6 animate-entrance pb-8' },
+        h('div',{className:'between catalog-top'},
+          h('input',{className:'catalog-search',type:'search','aria-label':'Find database',placeholder:'Find database, table or column…',value:catalogText,onChange:e=>searchCatalog(e.target.value)}),
+          h('small',null,'UTF-8 CSV · up to 10 MiB · stored locally'),
+          h('label',{className:'gold-btn'},glyph('upload',16),'Import CSV',h('input',{className:'sr-only',type:'file',accept:'.csv',onChange:handleCSVUpload}))),
         h('div', { className: 'flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4' },
           h('div', { className: 'space-y-1' },
             h('div', { className: 'flex items-center space-x-2' },
               h(Icon, { name: 'database', className: 'w-5 h-5 text-[var(--champagne)]' }),
-              h('h2', { className: 'font-serif-luxury text-2xl font-normal text-[var(--text-primary)]' }, 'DATA LIBRARY')
+              h('h2', { className: 'font-serif-luxury text-2xl font-normal text-[var(--text-primary)]' }, 'Database Manager')
             ),
             h('p', { className: 'text-xs font-mono text-[var(--text-secondary)]' },
               `${visibleDatabases.length} databases · ${Object.values(schemasByDb).reduce((acc, s) => acc + (s?.tables?.length || 0), 0)} tables indexed`
@@ -2351,7 +1832,7 @@ function App() {
               h('button', {
                 key: db.id,
                 type: 'button',
-                onClick: () => { setExploreFilterDb(db.id); setActiveDb(db.id); },
+                onClick: () => { setExploreFilterDb(db.id); },
                 className: `px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
                   exploreFilterDb === db.id
                     ? 'bg-[var(--champagne-dim)] text-[var(--champagne-light,var(--champagne))] border-[var(--champagne-border)]'
@@ -2361,9 +1842,9 @@ function App() {
             )
           )
         ),
-        h('div', { className: 'grid grid-cols-1 lg:grid-cols-2 gap-5' },
+        h('div', { className: 'catalog-grid grid grid-cols-1 lg:grid-cols-2 gap-5' },
           visibleDatabases
-            .filter(db => exploreFilterDb === 'all' || db.id === exploreFilterDb)
+            .filter(db => (exploreFilterDb === 'all' || db.id === exploreFilterDb)&&[db.name,db.id,...(schemasByDb[db.id]?.tables||[]).flatMap(t=>[t.name,...t.columns.map(c=>c.name)])].join(' ').toLowerCase().includes(catalogText.toLowerCase()))
             .map(db => {
               const dbSchema = schemasByDb[db.id] || (activeDb === db.id ? schemaData : null);
               const tables = dbSchema?.tables || [];
@@ -2385,10 +1866,10 @@ function App() {
                         h('h3', { className: 'font-semibold text-sm text-[var(--text-primary)] truncate' }, db.name),
                         isSelected && h('span', { className: 'text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-[var(--champagne-dim)] text-[var(--champagne-light,var(--champagne))] border border-[var(--champagne-border)] font-bold' }, 'Active')
                       ),
-                      h('div', { className: 'flex items-center space-x-2 text-[11px] font-mono text-[var(--text-muted)]' },
-                        h('span', { className: 'text-[var(--champagne-light,var(--champagne))]' }, db.id),
+                      h('div', { className: 'flex flex-wrap items-center gap-1 text-[11px] font-mono text-[var(--text-muted)]' },
+                        h('span', { className: 'text-[var(--champagne-light,var(--champagne))]' }, db.type+' · '+(db.id.startsWith('csv_')?'CSV import':db.id)),
                         h('span', null, '·'),
-                        h('span', null, dbSchema ? `${tables.length} tables` : 'Loading...'),
+                        h('span', null, dbSchema ? `${tables.length} tables` : schemasByDb[db.id]===null?'Unavailable':'Loading…'),
                         dbSchema && h('span', null, '·'),
                         dbSchema && h('span', null, `${totalRows.toLocaleString()} rows`)
                       )
@@ -2396,7 +1877,7 @@ function App() {
                   ),
                   h('button', {
                     type: 'button',
-                    onClick: () => { setActiveDb(db.id); setActiveTab('ask'); setCurrentResult(null); setQueryState('idle'); setActiveQuery(null); },
+                    onClick: () => { choose(db.id) },
                     className: 'btn-ghost-luxury px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 flex items-center space-x-1'
                   },
                     h('span', null, 'Query'),
@@ -2406,7 +1887,7 @@ function App() {
 
                 // Expandable Table & Column Schemas
                 !dbSchema
-                  ? h('div', { className: 'py-6 text-center text-xs font-mono text-[var(--text-muted)]' }, 'Loading schema...')
+                  ? h('div', { className: 'py-6 text-center text-xs font-mono text-[var(--text-muted)]' }, schemasByDb[db.id]===null?'Schema unavailable':'Loading schema…')
                   : h('div', { className: 'space-y-2' },
                       tables.map(table => {
                         const tKey = `${db.id}:${table.name}`;
@@ -2417,7 +1898,7 @@ function App() {
                         },
                           h('button', {
                             type: 'button',
-                            onClick: () => setExpandedTables(prev => ({ ...prev, [tKey]: !prev[tKey] })),
+                            'aria-expanded': isExpanded,onClick: () => setExpandedTables(prev => ({ ...prev, [tKey]: !prev[tKey] })),
                             className: 'w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-[var(--bg-surface-hover)] transition'
                           },
                             h('div', { className: 'flex items-center space-x-2 min-w-0' },
@@ -2430,7 +1911,8 @@ function App() {
                               h(Icon, { name: isExpanded ? 'chevronDown' : 'chevronRight', className: 'w-3.5 h-3.5 text-[var(--text-muted)]' })
                             )
                           ),
-                          isExpanded && h('div', { className: 'border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]' },
+                          isExpanded && h('div', { className: 'border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-x-auto' },
+                            table.sample_rows?.length>0&&h('details',{className:'sample'},h('summary',null,'Preview '+table.sample_rows.length+' source rows'),h(DataTable,{columns:table.columns.map(c=>c.name),rows:table.sample_rows})),
                             h('table', { className: 'w-full text-left text-[11px] font-mono' },
                               h('thead', { className: 'gold-table-head uppercase tracking-wider' },
                                 h('tr', null,
@@ -2446,7 +1928,7 @@ function App() {
                                     h('td', { className: 'px-3 py-1.5 text-[var(--text-muted)] text-[10px]' }, col.type),
                                     h('td', { className: 'px-3 py-1.5 text-right space-x-1' },
                                       col.is_primary_key && h('span', { className: 'badge-ps7 text-[9px] px-1.5 py-0.5 rounded' }, 'PK'),
-                                      col.foreign_key && h('span', { className: 'badge-ps2 text-[9px] px-1.5 py-0.5 rounded' }, 'FK')
+                                      col.foreign_key && h('span', { className: 'badge-ps2 text-[9px] px-1.5 py-0.5 rounded' }, '→ '+col.foreign_key)
                                     )
                                   )
                                 )
@@ -2468,61 +1950,13 @@ function App() {
       ),
 
       // =======================================================================
-      // AUDIT TRAIL
-      // =======================================================================
-      activeTab === 'history' && h('div', { className: 'space-y-5 animate-entrance' },
-        h('div', { className: 'flex flex-wrap items-center justify-between gap-4' },
-          h('div', { className: 'space-y-0.5' },
-            h('h2', { className: 'font-serif-luxury text-2xl font-normal text-[var(--text-primary)]' }, 'AUDIT TRAIL'),
-            h('p', { className: 'text-xs text-[var(--text-secondary)]' }, `${queryHistory.length} query records`)
-          ),
-          h('button', {
-            onClick: async () => { await fetch(`${API_BASE}/api/history`, { method: "DELETE" }); fetchHistory(); showToast("Audit history cleared."); },
-            className: 'btn-ghost-luxury px-4 py-2 rounded-xl text-xs font-semibold'
-          }, 'Clear History')
-        ),
-        h('div', { className: 'luxury-card rounded-2xl overflow-hidden' },
-          h('div', { className: 'overflow-x-auto' },
-            h('table', { className: 'w-full text-left text-xs font-mono' },
-              h('thead', { className: 'gold-table-head uppercase tracking-wider' },
-                h('tr', null,
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'Time'),
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'Question'),
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'SQL'),
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'Status'),
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'Score'),
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'ms'),
-                  h('th', { className: 'p-3.5 font-semibold text-[10px]' }, 'Rows')
-                )
-              ),
-              h('tbody', { className: 'divide-y divide-[var(--border-subtle)] bg-[var(--bg-surface)]' },
-                queryHistory.length === 0
-                  ? h('tr', null, h('td', { colSpan: 7, className: 'p-8 text-center text-[var(--text-muted)] font-sans' }, 'No audit records yet.'))
-                  : queryHistory.map(item =>
-                      h('tr', { key: item.id, className: 'hover:bg-[var(--bg-surface-soft)] transition' },
-                        h('td', { className: 'p-3.5 text-[var(--text-muted)] whitespace-nowrap text-[11px]' }, item.timestamp),
-                        h('td', { className: 'p-3.5 text-[var(--text-primary)] font-sans max-w-xs truncate font-semibold text-[11px]' }, item.question),
-                        h('td', { className: 'p-3.5 text-[var(--champagne)] max-w-xs truncate text-[11px]' }, item.sql || '—'),
-                        h('td', { className: 'p-3.5' },
-                          h('span', { className: `px-2 py-0.5 rounded text-[9px] font-bold ${item.verification_status === 'VERIFIED' ? 'badge-verified-luxury' : item.verification_status === 'NEEDS REVIEW' ? 'badge-warning-luxury' : 'badge-danger-luxury'}` },
-                            item.verification_status || item.status
-                          )
-                        ),
-                        h('td', { className: 'p-3.5 font-bold text-[var(--text-primary)] text-[11px]' }, item.reliability_score ? `${item.reliability_score}/100` : '—'),
-                        h('td', { className: 'p-3.5 text-[var(--text-secondary)] text-[11px]' }, item.execution_time_ms),
-                        h('td', { className: 'p-3.5 text-[var(--text-primary)] text-[11px]' }, item.row_count)
-                      )
-                    )
-              )
-            )
-          )
-        )
-      ),
-
-      // =======================================================================
-      // VERIFICATION LAB
-      // =======================================================================
-      activeTab === 'hallucination' && h(HallucinationLabWorkspace, {
+      activeTab==='history'&&h('div',{className:'stack'},
+        h('div',{className:'between'},h('h1',null,'Audit history'),h('button',{className:'outline-btn',onClick:async()=>{
+          if(!confirm('Clear server audit history? Your saved conversations will remain on this device.'))return
+          try{const res=await fetch('/api/history',{method:'DELETE'});if(!res.ok)throw Error();fetchHistory();showToast('Audit history cleared.')}catch{showToast('Unable to clear history.')}
+        }},'Clear History')),
+        queryHistory?h(Activity,{logs:queryHistory,receipts}):'History unavailable.'),
+      activeTab === 'hallucination' && h(HallucinationLabWorkspace, { changeDb:id=>switchChat(id,null,"hallucination"),
         activeDb,
         databases,
         showToast,
@@ -2536,18 +1970,21 @@ function App() {
 
         )
       )
-      )
     ),
-
-    // ── SETTINGS MODAL ───────────────────────────────────────────────────────
-    isSettingsOpen && h('div', { className: 'fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 animate-entrance' },
+    toastMessage&&h('div',{className:'toast',role:'status'},toastMessage),
+    help&&h(Modal,{title:'Using '+navItems[activeTab],close:()=>showHelp(false)},
+      h('p',null,'Start with a sample question. Each conversation belongs to one database. Switching databases opens a new chat. Shift + Enter adds a line.'),
+      h('p',null,'Use Refine question to edit a previous turn. For a supported ranking, type “top 3 instead” and check the preview. Other questions are independent.'),
+      h('p',null,'Chat results are saved locally unless you select temporary mode. The server keeps up to 100 audit entries. Voice recognition may require network access.'),
+      h('button',{className:'gold-btn',onClick:()=>{showHelp(false);startDemo()}},'Start offline guide')),
+    isSettingsOpen && h(ConfigDialog,{close:()=>setIsSettingsOpen(false)},
       h('div', { className: 'luxury-card rounded-2xl max-w-md w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto border border-[var(--border-medium)] shadow-2xl' },
         h('div', { className: 'flex items-center justify-between border-b border-[var(--border-subtle)] pb-4' },
           h('div', null,
             h('h3', { className: 'font-serif-luxury text-lg text-[var(--text-primary)]' }, 'CONFIGURATION'),
             h('p', { className: 'text-xs text-[var(--text-secondary)] mt-0.5' }, 'Engine settings, theme, verification tools')
           ),
-          h('button', { onClick: () => setIsSettingsOpen(false), className: 'text-[var(--text-muted)] hover:text-[var(--text-primary)] p-2 rounded-lg bg-[var(--bg-surface-soft)] text-lg leading-none' }, '✕')
+          h('button', { 'aria-label':'Close settings',onClick: () => setIsSettingsOpen(false), className: 'text-[var(--text-muted)] hover:text-[var(--text-primary)] p-2 rounded-lg bg-[var(--bg-surface-soft)] text-lg leading-none' }, '✕')
         ),
 
         h('form', {
@@ -2556,9 +1993,10 @@ function App() {
             try {
               const r = await fetch(`${API_BASE}/api/settings`, {
                 method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ llm_provider: settingsData.llm_provider, gemini_api_key: settingsData.gemini_key_input || undefined, openai_api_key: settingsData.openai_key_input || undefined, model_name: settingsData.model_name })
+                body: JSON.stringify({ llm_provider: draft.llm_provider, gemini_api_key: draft.gemini_key_input || undefined, openai_api_key: draft.openai_key_input || undefined, model_name: draft.model_name })
               });
-              if (r.ok) { showToast("Configuration saved."); fetchSettings(); setIsSettingsOpen(false); }
+              if (!r.ok)throw Error('Unable to save settings.')
+              showToast("Configuration saved."); fetchSettings(); setIsSettingsOpen(false);
             } catch (err) { showToast(`Error: ${err.message}`); }
           },
           className: 'space-y-4 text-xs'
@@ -2568,7 +2006,7 @@ function App() {
             h('label', { className: 'block text-[var(--text-muted)] font-mono uppercase tracking-wider mb-2 font-semibold text-[10px]' }, 'Theme'),
             h('div', { className: 'grid grid-cols-2 gap-2' },
               [{ v: 'dark', icon: 'moon', label: 'Dark' }, { v: 'light', icon: 'sun', label: 'Light' }].map(t =>
-                h('button', { key: t.v, type: 'button', onClick: () => setTheme(t.v), className: `p-2.5 rounded-xl border flex items-center justify-center space-x-2 text-xs font-semibold ${theme === t.v ? 'bg-[var(--champagne-dim)] border-[var(--champagne-border)] text-[var(--champagne)]' : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-secondary)]'}` },
+                h('button', { key: t.v, type: 'button', onClick: () => {if(t.v!==theme)toggleTheme()}, className: `p-2.5 rounded-xl border flex items-center justify-center space-x-2 text-xs font-semibold ${theme === t.v ? 'bg-[var(--champagne-dim)] border-[var(--champagne-border)] text-[var(--champagne)]' : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-secondary)]'}` },
                   h(Icon, { name: t.icon, className: 'w-3.5 h-3.5' }),
                   h('span', null, t.label)
                 )
@@ -2578,41 +2016,31 @@ function App() {
 
           h('div', null,
             h('label', { className: 'block text-[var(--text-muted)] font-mono uppercase tracking-wider mb-2 font-semibold text-[10px]' }, 'AI Engine'),
-            h('select', { value: settingsData.llm_provider, onChange: e => setSettingsData({ ...settingsData, llm_provider: e.target.value }), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--champagne)] font-medium' },
-              h('option', { value: 'offline' }, 'Smart Heuristic Engine (100% Offline Local)'),
+            h('select', { 'aria-label':'AI engine',value: draft.llm_provider, onChange: e => setDraft({ ...draft, llm_provider: e.target.value }), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--champagne)] font-medium' },
+              h('option', { value: 'offline' }, 'Offline · local rules'),
               h('option', { value: 'gemini' }, 'Google Gemini API'),
               h('option', { value: 'openai' }, 'OpenAI API'),
               h('option', { value: 'ollama' }, 'Local Ollama')
             )
           ),
 
-          settingsData.llm_provider === 'offline' && h('div', { className: 'p-3 rounded-xl bg-[var(--verified-bg)] border border-[var(--verified-border)] text-xs text-[var(--verified)] flex items-center space-x-2' },
+          draft.llm_provider === 'offline' && h('div', { className: 'p-3 rounded-xl bg-[var(--verified-bg)] border border-[var(--verified-border)] text-xs text-[var(--verified)] flex items-center space-x-2' },
             h(Icon, { name: 'shieldCheck', className: 'w-4 h-4 shrink-0' }),
-            h('span', null, '100% Offline Engine Active — No API keys or cloud connection required.')
+            h('span', null, 'Typed queries use local rules. Browser speech may need internet.')
           ),
 
-          settingsData.llm_provider === 'gemini' && h('div', null,
+          draft.llm_provider === 'gemini' && h('div', null,
             h('label', { className: 'block text-[var(--text-muted)] font-mono uppercase tracking-wider mb-2 font-semibold text-[10px]' }, 'Gemini API Key'),
-            h('input', { type: 'password', placeholder: 'AIzaSy...', value: settingsData.gemini_key_input, onChange: e => setSettingsData({ ...settingsData, gemini_key_input: e.target.value }), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--champagne)] font-mono' })
+            h('input', { type: 'password','aria-label':'Gemini API key',placeholder: 'Gemini API key', value: draft.gemini_key_input, onChange: e => setDraft({ ...draft, gemini_key_input: e.target.value }), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--champagne)] font-mono' })
           ),
 
-          settingsData.llm_provider === 'openai' && h('div', null,
+          draft.llm_provider === 'openai' && h('div', null,
             h('label', { className: 'block text-[var(--text-muted)] font-mono uppercase tracking-wider mb-2 font-semibold text-[10px]' }, 'OpenAI API Key'),
-            h('input', { type: 'password', placeholder: 'sk-...', value: settingsData.openai_key_input, onChange: e => setSettingsData({ ...settingsData, openai_key_input: e.target.value }), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--champagne)] font-mono' })
+            h('input', { type: 'password','aria-label':'OpenAI API key',placeholder: 'OpenAI API key', value: draft.openai_key_input, onChange: e => setDraft({ ...draft, openai_key_input: e.target.value }), className: 'w-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-[var(--text-primary)] outline-none focus:border-[var(--champagne)] font-mono' })
           ),
 
           h('button', { type: 'submit', className: 'btn-champagne w-full py-2.5 rounded-xl font-bold' }, 'Save Configuration'),
 
-          h('div', { className: 'pt-2' },
-            h('button', {
-              type: 'button',
-              onClick: () => { setActiveTab('hallucination'); setIsSettingsOpen(false); },
-              className: 'w-full py-2.5 px-3 rounded-xl border border-[var(--champagne-border)] bg-[var(--champagne-dim)] text-[var(--champagne)] font-semibold text-xs flex items-center justify-center space-x-2 hover:bg-[var(--champagne-border)] transition'
-            },
-              h(Icon, { name: 'shieldZap', className: 'w-3.5 h-3.5' }),
-              h('span', null, 'Open Hallucination Lab')
-            )
-          )
         ),
 
         // CSV upload
