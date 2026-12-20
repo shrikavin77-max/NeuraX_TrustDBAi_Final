@@ -19,7 +19,10 @@ NEURA-X Voice requires an explicit Start recording action. Browser recognition c
 
 ## Windows quick start
 
-Use Python 3.11 with the Windows Python launcher for setup. From the repository root run `.\setup_neurax.bat` once with internet access. This creates or reuses .venv, installs backend/requirements.txt and checks startup. For an already provisioned checkout run only `.\start_neurax.bat`. It checks dependencies, reuses a matching live instance or starts the server with missing samples initialized, waits for health and opens [the local workspace](http://127.0.0.1:8000). Keep the terminal open. Ctrl+C stops the server. Use `.\start_neurax.bat --check` to check health without opening a browser. It leaves an existing instance running.
+Install Python 3.11 via the Windows Python launcher or put Python 3.11 on PATH. Use the two batch files in the project root.
+
+1. Run `.\setup_neurax.bat` once with internet access. This creates or reuses .venv, installs backend/requirements.txt and checks startup.
+2. For each launch run `.\start_neurax.bat`. It checks dependencies, reuses a matching live instance or starts the server with missing samples initialized, waits for health and opens [the local workspace](http://127.0.0.1:8000). If the browser stays closed, open the link manually. API documentation is at [localhost](http://127.0.0.1:8000/docs). Keep the terminal open. Ctrl+C stops the server. Use `.\start_neurax.bat --check` to check health without opening a browser. It leaves an existing instance running.
 
 Use modern Edge or Chrome and the offline provider. Local scripts, CSS, system fonts, SQLite, inference rules, evaluation results and signing operate without venue internet. Optional Gemini, OpenAI, Ollama and voice services require separate configuration or connectivity. Use typed input for the offline path. Node is only needed to rebuild or test the frontend.
 
