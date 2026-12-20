@@ -30,7 +30,7 @@ def running_workspace(identity, port=8000):
         active = json.loads(read("/api/query/evidence/key", 4096))
         if not active.get("public_key") or active.get("algorithm") != "Ed25519":
             return False
-        return identity["scope"] != "configured" or active["public_key"] == identity["public_key"]
+        return identity["scope"] not in {"configured", "persisted"} or active["public_key"] == identity["public_key"]
     except (OSError, HTTPException, ValueError, AttributeError):
         return False
     finally:

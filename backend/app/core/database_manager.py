@@ -14,7 +14,7 @@ from app.core.query_validator import QueryValidator, QueryValidationError
 from typing import Dict, Any, List, Optional
 from pathlib import Path
 from sqlalchemy import create_engine, text, inspect, event
-from app.config import SAMPLE_DATA_DIR, UPLOAD_DIR
+from app.config import PUBLIC_DEMO, SAMPLE_DATA_DIR, UPLOAD_DIR
 
 class DatabaseManager:
     def __init__(self):
@@ -82,6 +82,16 @@ class DatabaseManager:
             "file_path": str(banking_path),
             "icon": "Landmark"
         }
+
+        if PUBLIC_DEMO:
+            path = SAMPLE_DATA_DIR / "demo_sections.db"
+            self.databases["demo_sections"] = {
+                "id": "demo_sections", "name": "Demo Sections (Synthetic)",
+                "description": "Fictional section enrollment and capacity.",
+                "type": "sqlite", "uri": f"sqlite:///{path}",
+                "file_path": str(path), "icon": "Database",
+            }
+            return
 
         # Auto-discover uploaded/custom databases (deduplicating by clean name)
         if UPLOAD_DIR.exists():

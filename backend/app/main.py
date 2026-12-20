@@ -19,7 +19,9 @@ from app.api.routes_history import router as history_router
 from app.api.routes_settings import router as settings_router
 from app.api.routes_hallucination import router as hallucination_router
 from app.sample_data.init_databases import init_all
-from app.config import settings
+from app.config import PUBLIC_DEMO
+from app.core.evidence_dna import signing_key
+from app.core.public_demo import PublicDemo
 
 from contextlib import asynccontextmanager
 
@@ -29,12 +31,16 @@ FRONTEND_DIR = BASE_DIR.parent / "frontend"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_all()
+    signing_key()
     yield
 
 app = FastAPI(
     title="Local Database Question-Answering System",
     description="AI-powered assistant that converts natural language into safe, validated SQL queries and provides conversational answers.",
     version="1.0.0",
+    docs_url=None if PUBLIC_DEMO else "/docs",
+    redoc_url=None if PUBLIC_DEMO else "/redoc",
+    openapi_url=None if PUBLIC_DEMO else "/openapi.json",
     lifespan=lifespan
 )
 
@@ -105,6 +111,8 @@ async def query_error(request, exc):
 
 
 app.add_middleware(QueryBodyLimit)
+if PUBLIC_DEMO:
+    app.add_middleware(PublicDemo)
 
 
 @app.exception_handler(RequestValidationError)

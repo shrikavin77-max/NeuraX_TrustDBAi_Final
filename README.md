@@ -54,7 +54,7 @@ For independent verification obtain the trusted public key separately. Test the 
 .venv\Scripts\python backend\app\core\evidence_dna.py docs\example\receipt.json --key docs\example\public.json
 ```
 
-The bundled pair illustrates compatibility. A key received alongside an untrusted receipt needs separate authentication. Default identity changes on restart. See [key setup and security](docs/methodology.md).
+The bundled pair illustrates compatibility. A key received alongside an untrusted receipt needs separate authentication. New local receipts use a persistent identity. Receipts issued with an earlier temporary identity require its original trusted public key. See [key setup and security](docs/methodology.md).
 
 ## Measurement and development
 
@@ -79,3 +79,13 @@ The browser checks require Edge and a free loopback port 8149. Run sequentially.
 Use this single-user prototype on trusted loopback. SQLite source queries are read-only with limits and deadlines. Server history is volatile. Evidence contains readable data and column lineage may stop at result cells. No enterprise access control or comprehensive security certification. Finite trials and heuristic claims can fail. Future work includes independent corpora, stronger scalar and join support, tenant controls and managed signing identities.
 
 [Release report](docs/final-release-report.md) · [Judge questions](docs/judge-qa.md) · [Fallback material](demo-backup/)
+
+## Hosted demonstration
+
+The [GitHub repository](https://github.com/shrikavin77-max/NeuraX_TrustDBAi_Final) includes a Render Blueprint for one Free Python web service. Import the repository and main branch as a Blueprint in Render. Review the plan before applying it. FastAPI serves both the Royal Edition and its API from the same HTTPS origin. Render routes traffic to the service port and checks /health.
+
+Public demo mode uses six synthetic databases including a fictional section roster. It disables database connections, uploads, server audit history and provider changes. The offline provider remains available. Conversations are stored in the visitor's browser. Use the desktop launchers for local files and other providers.
+
+The Blueprint generates NEURAX_RECEIPT_KEY as a durable environment secret. For manual setup, use a private base64-encoded 32-byte Ed25519 seed in the host's secret manager. Keep the secret across redeployments. Desktop installs create a protected key under the current user's local application state directory. NEURAX_KEY_DIR can point to a private directory on an atomic-rename or hard-link capable local filesystem. Do not place this directory under a public or shared folder. On Windows, use a directory with access restricted to the current user and system administrators.
+
+[GitHub Pages](https://shrikavin77-max.github.io/NeuraX_TrustDBAi_Final/) serves the static project overview. A verified hosted link will be listed here after the web service is available. [Deployment report](docs/production-deployment-report.md)

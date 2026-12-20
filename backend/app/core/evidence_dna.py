@@ -4,6 +4,9 @@ import base64
 import hashlib
 import json
 import os
+import stat
+import tempfile
+from pathlib import Path
 from datetime import datetime, timezone
 from functools import lru_cache
 from uuid import uuid4
@@ -43,14 +46,61 @@ def digest(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
+def persisted_key():
+    if os.name == "nt":
+        base = Path(os.environ["LOCALAPPDATA"])
+    else:
+        base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    directory = Path(os.getenv("NEURAX_KEY_DIR") or base / "NEURA-X")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or (os.name != "nt" and (
+        directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077
+    )):
+        raise ValueError("Signing key directory must be private to the application user.")
+    target = directory / "receipt.ed25519"
+
+    if not target.exists() and not target.is_symlink():
+        # Publish full contents atomically. A competing process may win the link.
+        fd, temporary = tempfile.mkstemp(dir=directory, prefix=".receipt-")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(Ed25519PrivateKey.generate().private_bytes_raw())
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                if os.name == "nt":
+                    os.rename(temporary, target)  # Windows refuses to replace the winner.
+                else:
+                    os.link(temporary, target)
+            except FileExistsError:
+                pass
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    info = target.lstat()
+    if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and (
+        info.st_uid != os.getuid() or info.st_mode & 0o077
+    )):
+        raise ValueError("Signing key must be a private regular file.")
+    with target.open("rb") as handle:
+        return Ed25519PrivateKey.from_private_bytes(handle.read(33))
+
+
 @lru_cache(maxsize=1)
 def signing_key():
     configured = os.getenv("NEURAX_RECEIPT_KEY")
-    if configured:
-        return Ed25519PrivateKey.from_private_bytes(
-            base64.b64decode(configured, validate=True)
-        )
-    return Ed25519PrivateKey.generate()
+    try:
+        if configured is not None:
+            return Ed25519PrivateKey.from_private_bytes(
+                base64.b64decode(configured, validate=True)
+            )
+        if os.getenv("NEURAX_PUBLIC_DEMO") == "1":
+            raise ValueError("Hosted demo requires a configured signing key.")
+        return persisted_key()
+    except (OSError, ValueError, KeyError):
+        raise RuntimeError(
+            "Unable to load the receipt signing key. Check the configured secret or protected key storage."
+        ) from None
 
 
 def public_info():
@@ -59,7 +109,7 @@ def public_info():
         "algorithm": "Ed25519",
         "key_id": hashlib.sha256(raw).hexdigest(),
         "public_key": base64.b64encode(raw).decode("ascii"),
-        "scope": "configured" if os.getenv("NEURAX_RECEIPT_KEY") else "process",
+        "scope": "configured" if os.getenv("NEURAX_RECEIPT_KEY") else "persisted",
     }
 
 

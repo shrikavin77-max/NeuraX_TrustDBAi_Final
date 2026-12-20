@@ -6,7 +6,7 @@ Allows real-time updating of LLM provider keys and parameters.
 from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import Optional
-from app.config import settings
+from app.config import PUBLIC_DEMO, settings
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -22,10 +22,11 @@ class UpdateSettingsRequest(BaseModel):
 def get_current_settings():
     """Get current configuration status (API keys masked for security)."""
     return {
-        "llm_provider": settings.llm_provider,
-        "has_gemini_key": bool(settings.gemini_api_key),
-        "has_openai_key": bool(settings.openai_api_key),
-        "ollama_url": settings.ollama_url,
+        "llm_provider": "offline" if PUBLIC_DEMO else settings.llm_provider,
+        "public_demo": PUBLIC_DEMO,
+        "has_gemini_key": not PUBLIC_DEMO and bool(settings.gemini_api_key),
+        "has_openai_key": not PUBLIC_DEMO and bool(settings.openai_api_key),
+        "ollama_url": "" if PUBLIC_DEMO else settings.ollama_url,
         "model_name": settings.model_name,
         "default_database_id": settings.default_database_id,
         "max_query_rows": settings.max_query_rows,

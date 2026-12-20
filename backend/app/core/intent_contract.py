@@ -477,7 +477,9 @@ def extract_contract(question, schema, hints=None):
 
 async def extract_intent(question, schema, use_ollama=False):
     contract = extract_contract(question, schema)
-    if not use_ollama:
+    from app.config import PUBLIC_DEMO
+
+    if PUBLIC_DEMO or not use_ollama:
         return contract
     # The provider proposes column bindings only. Rebuild all operators and values locally.
     try:

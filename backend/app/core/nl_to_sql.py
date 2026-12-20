@@ -9,7 +9,7 @@ import json
 import re
 import httpx
 from typing import Dict, Any, Optional
-from app.config import settings
+from app.config import PUBLIC_DEMO, settings
 from app.core.database_manager import db_manager
 from app.core.offline_engine import OfflineNLEngine
 from app.core.query_validator import QueryValidator
@@ -48,7 +48,7 @@ class NLToSQLEngine:
         """
         Translates a natural language query to SQL using LLM or offline engine.
         """
-        provider = (provider or settings.llm_provider).lower()
+        provider = "offline" if PUBLIC_DEMO else (provider or settings.llm_provider).lower()
         active_api_key = api_key or (settings.gemini_api_key if provider == "gemini" else settings.openai_api_key)
         
         # 1. Fetch Schema Metadata

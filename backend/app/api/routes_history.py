@@ -5,6 +5,7 @@ and hallucination verification telemetry.
 """
 
 from fastapi import APIRouter
+from app.config import PUBLIC_DEMO
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
@@ -49,6 +50,8 @@ def record_audit_log(
         "verification_reason": verification_reason,
         "verification_latency_ms": verification_latency_ms
     }
+    if PUBLIC_DEMO:
+        return entry
     AUDIT_LOGS.insert(0, entry)
     # Keep last 100 entries
     if len(AUDIT_LOGS) > 100:

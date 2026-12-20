@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: neurax-royal-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn --app-dir backend app.main:app --host 0.0.0.0 --port "$PORT" --limit-concurrency 32 --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.18
+      - key: NEURAX_PUBLIC_DEMO
+        value: "1"
+      - key: NEURAX_RECEIPT_KEY
+        generateValue: true

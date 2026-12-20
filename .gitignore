@@ -57,3 +57,7 @@ docs/royal/regression/
 # Local database and release backups
 demo-backup/
 
+
+# Receipt signing key and interrupted initialization files
+receipt.ed25519
+.receipt-*

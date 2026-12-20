@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 from pydantic import BaseModel
 
+PUBLIC_DEMO = os.getenv("NEURAX_PUBLIC_DEMO") == "1"
+
 BASE_DIR = Path(__file__).resolve().parent.parent
-SAMPLE_DATA_DIR = BASE_DIR / "app" / "sample_data"
+SAMPLE_DATA_DIR = BASE_DIR / "app" / ("demo_data" if PUBLIC_DEMO else "sample_data")
 UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 

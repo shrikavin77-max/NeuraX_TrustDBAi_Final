@@ -192,7 +192,7 @@ function Chat({
         h(
           'div',
           { className: 'bar' },
-          h(
+          upload && h(
             'label',
             { className: 'tool', title: 'Upload CSV' },
             glyph('paperclip'),

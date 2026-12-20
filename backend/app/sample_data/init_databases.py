@@ -9,7 +9,10 @@ import os
 import sqlite3
 import random
 
+PUBLIC_DEMO = os.getenv("NEURAX_PUBLIC_DEMO") == "1"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if PUBLIC_DEMO:
+    BASE_DIR = os.path.join(os.path.dirname(BASE_DIR), "demo_data")
 
 def init_college_db():
     db_path = os.path.join(BASE_DIR, "college_records.db")
@@ -129,6 +132,13 @@ def init_college_db():
         ('F', 'Mr PUGALENDHI', 82, 'Mr DILIP KUMAR', 'Mr PUGALENDHI', 'Mrs KEERTHANA', 'Mrs SUJATHA', 'Mrs MADHUMITHA', 62.0, 79.0),
         ('G', 'Mrs SUJATHA', 81, 'Mrs MANOKARI', 'Mr SENTHIL KUMAR', 'Mr ANAND', 'Mrs STENNI MARTIN', 'Mrs SUJATHA', 89.0, 86.0)
     ]
+    if PUBLIC_DEMO:
+        sections = [
+            (label, f"Tutor {label}", 26 + index,
+             *(f"Demo Instructor {role}" for role in range(1, 6)),
+             70.0 + index, 80.0 + index)
+            for index, label in enumerate("ABCDEFG")
+        ]
     cursor.executemany("INSERT INTO sections VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", sections)
 
     # Seed Students (top records specifically match PPT: Arun, Divya, Karthik, Meena, Rohit)
@@ -154,6 +164,11 @@ def init_college_db():
         (119, 'Suresh', 3, 6.85, 2, 'Male', 'suresh@college.edu', '9876543228', 'Tiruppur'),
         (120, 'Nithya', 1, 9.05, 4, 'Female', 'nithya@college.edu', '9876543229', 'Coimbatore')
     ]
+    if PUBLIC_DEMO:
+        students = [
+            (*row[:6], f"student{row[0]}@example.invalid", f"DEMO-{row[0]}", row[8])
+            for row in students
+        ]
     cursor.executemany("INSERT INTO students VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", students)
 
     # Seed Courses
@@ -321,6 +336,11 @@ def init_ecommerce_db():
         (5, 'Evan Wright', 'evan@gmail.com', 'Chennai', 'Bronze', '2026-05-12', 74999.0),
         (6, 'Fiona Gallagher', 'fiona@gmail.com', 'Pune', 'Gold', '2026-06-18', 189990.0)
     ]
+    if PUBLIC_DEMO:
+        customers = [
+            (*row[:2], f"customer{row[0]}@example.invalid", *row[3:])
+            for row in customers
+        ]
     cursor.executemany("INSERT INTO customers VALUES (?, ?, ?, ?, ?, ?, ?)", customers)
 
     orders = [
@@ -679,6 +699,21 @@ def init_banking_finance_db():
     conn.close()
     print(f"Created {db_path}")
 
+def init_demo_sections():
+    """A small fictional substitute for the locally uploaded CSV."""
+    path = os.path.join(BASE_DIR, "demo_sections.db")
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS demo_sections (section TEXT PRIMARY KEY, "
+            "enrollment INTEGER NOT NULL, capacity INTEGER NOT NULL, "
+            "CHECK(enrollment BETWEEN 0 AND capacity))"
+        )
+        connection.executemany(
+            "INSERT OR IGNORE INTO demo_sections VALUES (?, ?, ?)",
+            [("Cedar", 28, 32), ("Maple", 31, 32), ("Elm", 24, 30)],
+        )
+
+
 def init_all():
     os.makedirs(BASE_DIR, exist_ok=True)
     init_college_db()
@@ -686,6 +721,8 @@ def init_all():
     init_healthcare_db()
     init_hospital_records_db()
     init_banking_finance_db()
+    if os.getenv("NEURAX_PUBLIC_DEMO") == "1":
+        init_demo_sections()
 
 if __name__ == "__main__":
     init_all()

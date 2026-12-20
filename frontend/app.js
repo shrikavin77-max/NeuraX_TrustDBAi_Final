@@ -1020,7 +1020,7 @@ function EvidenceDNA({receipt,expanded=false}) {
   const [busy, setBusy] = useState(false);
   const [identity,setIdentity]=useState('Key scope unavailable')
   const [inspecting,inspectOpen]=useState(expanded)
-  useEffect(()=>{if(!inspecting)return;getKey().then(k=>setIdentity(k.key_id!==body.header.key_id?'Different server key':k.scope==='process'?'Temporary server key':'Configured server key')).catch(()=>setIdentity('Key unavailable'))},[receipt,inspecting])
+  useEffect(()=>{if(!inspecting)return;getKey().then(k=>setIdentity(k.key_id!==body.header.key_id?'Different server key':k.scope==='process'?'Temporary server key':k.scope==='persisted'?'Persisted server key':'Configured server key')).catch(()=>setIdentity('Key unavailable'))},[receipt,inspecting])
   const body = useMemo(() => JSON.parse(receipt.payload), [receipt]);
   const stages = Object.fromEntries(body.chain.map(stage => [stage.stage,stage.data]));
   const run = stages.execution;
@@ -1793,7 +1793,7 @@ function App() {
       activeTab==='overview'&&h(Overview,{startDemo,logs:queryHistory,dbs:visibleDatabases,go,open,archive}),
       activeTab==='ask'&&h(Chat,{db:activeDb,dbName:databases.find(d=>d.id===activeDb)?.name||activeDb,schema:schemaData,archive,
         send,loading:!!pending,pending,stop,text:inputQuery,edit:setInputQuery,sqlMode:directSqlMode,mode:setDirectSqlMode,
-        upload:handleCSVUpload,theme,toast:showToast,library:showChats}),
+        upload:settingsData.public_demo?null:handleCSVUpload,theme,toast:showToast,library:showChats}),
 
       activeTab==='trust'&&h('div',{className:'overview'},h('div',{className:'between'},h('h1',null,'Trust Intelligence'),h('div',{className:'actions'},
         SHOW_CLAIMS&&h('button',{onClick:()=>go('audit')},'Audit an answer'),
@@ -1807,7 +1807,7 @@ function App() {
         h('div',{className:'between catalog-top'},
           h('input',{className:'catalog-search',type:'search','aria-label':'Find database',placeholder:'Find database, table or column…',value:catalogText,onChange:e=>searchCatalog(e.target.value)}),
           h('small',null,'UTF-8 CSV · up to 10 MiB · stored locally'),
-          h('label',{className:'gold-btn'},glyph('upload',16),'Import CSV',h('input',{className:'sr-only',type:'file',accept:'.csv',onChange:handleCSVUpload}))),
+          !settingsData.public_demo&&h('label',{className:'gold-btn'},glyph('upload',16),'Import CSV',h('input',{className:'sr-only',type:'file',accept:'.csv',onChange:handleCSVUpload}))),
         h('div', { className: 'flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4' },
           h('div', { className: 'space-y-1' },
             h('div', { className: 'flex items-center space-x-2' },
@@ -1951,11 +1951,11 @@ function App() {
 
       // =======================================================================
       activeTab==='history'&&h('div',{className:'stack'},
-        h('div',{className:'between'},h('h1',null,'Audit history'),h('button',{className:'outline-btn',onClick:async()=>{
+        h('div',{className:'between'},h('h1',null,'Audit history'),!settingsData.public_demo&&h('button',{className:'outline-btn',onClick:async()=>{
           if(!confirm('Clear server audit history? Your saved conversations will remain on this device.'))return
           try{const res=await fetch('/api/history',{method:'DELETE'});if(!res.ok)throw Error();fetchHistory();showToast('Audit history cleared.')}catch{showToast('Unable to clear history.')}
         }},'Clear History')),
-        queryHistory?h(Activity,{logs:queryHistory,receipts}):'History unavailable.'),
+        settingsData.public_demo?'Server history is disabled in the public demo.':queryHistory?h(Activity,{logs:queryHistory,receipts}):'History unavailable.'),
       activeTab === 'hallucination' && h(HallucinationLabWorkspace, { changeDb:id=>switchChat(id,null,"hallucination"),
         activeDb,
         databases,
@@ -1975,7 +1975,7 @@ function App() {
     help&&h(Modal,{title:'Using '+navItems[activeTab],close:()=>showHelp(false)},
       h('p',null,'Start with a sample question. Each conversation belongs to one database. Switching databases opens a new chat. Shift + Enter adds a line.'),
       h('p',null,'Use Refine question to edit a previous turn. For a supported ranking, type “top 3 instead” and check the preview. Other questions are independent.'),
-      h('p',null,'Chat results are saved locally unless you select temporary mode. The server keeps up to 100 audit entries. Voice recognition may require network access.'),
+      h('p',null,'Chat results are saved locally unless you select temporary mode. Local mode keeps up to 100 audit entries. Public demo history is disabled. Voice recognition may require network access.'),
       h('button',{className:'gold-btn',onClick:()=>{showHelp(false);startDemo()}},'Start offline guide')),
     isSettingsOpen && h(ConfigDialog,{close:()=>setIsSettingsOpen(false)},
       h('div', { className: 'luxury-card rounded-2xl max-w-md w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto border border-[var(--border-medium)] shadow-2xl' },
@@ -1987,7 +1987,7 @@ function App() {
           h('button', { 'aria-label':'Close settings',onClick: () => setIsSettingsOpen(false), className: 'text-[var(--text-muted)] hover:text-[var(--text-primary)] p-2 rounded-lg bg-[var(--bg-surface-soft)] text-lg leading-none' }, '✕')
         ),
 
-        h('form', {
+        settingsData.public_demo ? h('p',null,'Public demo · Synthetic data and offline engine. Provider settings and uploads are available in the desktop app.') : h('form', {
           onSubmit: async (e) => {
             e.preventDefault();
             try {
@@ -2044,7 +2044,7 @@ function App() {
         ),
 
         // CSV upload
-        h('div', { className: 'pt-4 border-t border-[var(--border-subtle)] space-y-3' },
+        !settingsData.public_demo && h('div', { className: 'pt-4 border-t border-[var(--border-subtle)] space-y-3' },
           h('span', { className: 'text-[10px] font-mono text-[var(--text-muted)] uppercase block font-semibold' }, 'IMPORT CSV DATASET'),
           h('div', { className: 'border border-dashed border-[var(--border-medium)] rounded-xl p-5 text-center space-y-2 bg-[var(--bg-surface-soft)]' },
             h(Icon, { name: 'upload', className: 'w-6 h-6 text-[var(--champagne)] mx-auto' }),
