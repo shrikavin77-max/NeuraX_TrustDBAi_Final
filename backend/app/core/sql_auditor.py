@@ -1,5 +1,6 @@
 """Bounded SQLGlot audit of a validated SQLite SELECT. No SQL execution."""
 
+import json
 from decimal import Decimal, InvalidOperation
 from time import perf_counter
 from typing import Protocol, Literal
@@ -321,6 +322,12 @@ def audit_sql(
             if isinstance(node, exp.And):
                 visit(node.left)
                 visit(node.right)
+                return
+            if isinstance(node, exp.In):
+                if not node.expressions or not all(isinstance(v, exp.Literal) and v.is_string for v in node.expressions):
+                    raise ValueError
+                values = json.dumps(sorted(v.this for v in node.expressions))
+                predicates.append((col(node.this), "IN", values, str(node)))
                 return
             if isinstance(node, exp.Between):
                 for key, op in (("low", ">="), ("high", "<=")):

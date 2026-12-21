@@ -150,6 +150,18 @@ function expandFollowup(input, thread, db, schema) {
     .trim()
     .match(/^(?:show (?:me )?(?:the )?|what about (?:the )?)?top ([1-9]\d?)(?: instead)?[?.]?$/i)
   const contract = m.result.intent_contract
+  const follow = input.trim().match(/^(?:among|of|within)\s+(?:them|those|these)[,\s]+(.+)/i)
+  if (follow && db.startsWith('csv_') && contract?.complete && contract.filters?.length &&
+      m.result.semantic_verdict === 'ALIGNED' && schema?.database_id === db &&
+      contract.tables.every(t => schema.tables.some(a => a.name.toLowerCase() === t))) {
+    const previous = contract.filters.map(f => contract.evidence[f.column] || f.fragment)
+    const next = follow[1].replace(/[?.]+$/, '').trim()
+    const count = /^(?:how many|count)\b/i.test(next)
+    const extra = next.replace(/^(?:show|list|find|display|how many|count)\s+(?:the\s+)?(?:students|records|rows|people|employees|customers|products)\b\s*/i, '')
+      .replace(/^(?:who have|where|with|having|from|in)\s+/i, '')
+    const suffix = /^(?:sort|order|group|by)\b/i.test(extra) ? ' ' + extra : extra ? ' and ' + extra : ''
+    return (count ? 'Count' : 'Show') + ' rows where ' + previous.join(' and ') + suffix
+  }
   if (
     !change ||
     !contract?.complete ||

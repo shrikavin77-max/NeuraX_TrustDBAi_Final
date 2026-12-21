@@ -3,7 +3,9 @@ Database Management & Schema Catalog Router.
 Provides endpoints to list databases, inspect schemas, register custom connections, and upload CSVs.
 """
 
-import os
+import csv
+import sqlite3
+import unicodedata
 import re
 import uuid
 from pathlib import Path
@@ -11,7 +13,7 @@ from sqlalchemy.engine import make_url
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
-from app.core.database_manager import db_manager
+from app.core.database_manager import CSVFormatError, db_manager
 from app.config import UPLOAD_DIR, SAMPLE_DATA_DIR
 
 MAX_CSV_BYTES = 10 * 1024 * 1024
@@ -88,19 +90,31 @@ async def upload_csv_file(
     table_name: Optional[str] = Form(None)
 ):
     """Upload a CSV dataset and auto-convert it into a queryable SQL database."""
-    filename = file.filename or ""
-    if ".." in filename or not re.fullmatch(r"[\w][\w .()-]{0,119}\.csv", filename, re.I):
-        raise HTTPException(400, "Invalid CSV filename.")
-    save_name = table_name or filename[:-4]
+    filename = unicodedata.normalize("NFC", file.filename or "")
+    # The multipart parser can strip legacy absolute Windows paths. Check the
+    # original part header too, so a path cannot be accepted as a plain name.
+    disposition = file.headers.get("content-disposition", "")
+    if ".." in filename or any(c in filename for c in "/\\:") or "\\" in disposition:
+        raise HTTPException(400, "Use a CSV filename without a folder path, colon, or two consecutive dots.")
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(400, "The filename must end in .csv.")
+    stem = filename[:-4]
+    if len(stem) > 120:
+        raise HTTPException(400, "Use up to 120 characters before the .csv extension.")
+    if not re.fullmatch(r"[\w .()-]+", stem) or not re.search(r"[^\W_]", stem):
+        raise HTTPException(400, "Use a CSV name containing a letter or number. Spaces, dots, parentheses, hyphens, and underscores are allowed.")
+    save_name = unicodedata.normalize("NFC", table_name) if table_name else stem
     if not re.fullmatch(r"[\w .()-]{1,120}", save_name):
-        raise HTTPException(400, "Invalid table name.")
+        raise HTTPException(400, "Choose a table name of up to 120 characters using letters, numbers, spaces, dots, parentheses, hyphens, or underscores.")
     save_name = re.sub(r"\W", "_", save_name).strip("_") or "dataset"
+    if save_name.lower().startswith("sqlite_"):
+        raise HTTPException(400, "Table names beginning with sqlite_ are reserved.")
     temp_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.csv"
     try:
         with temp_path.open("xb") as buffer:
             while chunk := await file.read(65536):
                 if buffer.tell() + len(chunk) > MAX_CSV_BYTES:
-                    raise HTTPException(413, "CSV exceeds the upload limit.")
+                    raise HTTPException(413, "CSV exceeds the 10 MiB upload limit.")
                 buffer.write(chunk)
         db_id = db_manager.import_csv_to_sqlite(
             csv_file_path=str(temp_path),
@@ -110,13 +124,21 @@ async def upload_csv_file(
         return {
             "status": "success",
             "database_id": db_id,
-            "table_name": save_name,
+            "table_name": schema["tables"][0]["name"],
             "columns": [c["name"] for c in schema["tables"][0]["columns"]],
             "row_count": schema["tables"][0]["row_count"]
         }
     except HTTPException:
         raise
-    except Exception:
-        raise HTTPException(400, "CSV import failed.") from None
+    except UnicodeDecodeError:
+        raise HTTPException(400, "CSV must be encoded as UTF-8.") from None
+    except csv.Error:
+        raise HTTPException(400, "CSV is malformed. Check quoted fields and field lengths.") from None
+    except CSVFormatError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except OverflowError:
+        raise HTTPException(400, "CSV contains a number outside the supported integer range.") from None
+    except (OSError, sqlite3.Error):
+        raise HTTPException(500, "The server could not save the imported CSV database.") from None
     finally:
         temp_path.unlink(missing_ok=True)

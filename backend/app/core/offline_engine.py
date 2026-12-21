@@ -36,6 +36,34 @@ class OfflineNLEngine:
         tables = schema_data.get("tables", []) if schema_data else []
         table_map = {t["name"].lower(): t for t in tables}
         
+        from app.core.intent_contract import csv_filter_contract
+        contract = csv_filter_contract(q_raw, schema_data or {})
+        if contract is not None:
+            if not contract.complete:
+                return {"unsupported": True, "sql": "", "explanation": contract.ambiguities[0]}
+            from sqlglot import exp
+            projection = exp.Count(this=exp.Star()) if contract.aggregation else exp.Star()
+            query = exp.select(projection).from_(exp.Table(this=exp.to_identifier(tables[0]["name"], quoted=True)))
+            if contract.grouping:
+                group = exp.column(contract.grouping[0].split(".", 1)[1], quoted=True)
+                query = query.select(group, projection, append=False).group_by(group)
+            if contract.sort:
+                order = exp.column(contract.sort.split(".", 1)[1], quoted=True)
+                query = query.order_by(exp.Ordered(this=order, desc=contract.direction == "DESC"))
+            for condition in contract.filters:
+                column = exp.column(condition.column.split(".", 1)[1], quoted=True)
+                if condition.operator == "IN":
+                    import json
+                    predicate = column.isin(*[exp.Literal.string(v) for v in json.loads(condition.value)])
+                elif condition.operator == "=":
+                    predicate = column.eq(exp.Literal.string(condition.value))
+                else:
+                    comparison = {">": exp.GT, "<": exp.LT, ">=": exp.GTE, "<=": exp.LTE}
+                    predicate = comparison[condition.operator](this=column, expression=exp.Literal.number(condition.value))
+                query = query.where(predicate)
+            return {"intent": "Aggregation" if contract.aggregation else "Data Retrieval",
+                    "entities": contract.entities, "sql": query.sql(dialect="sqlite")}
+
         # Only whole, unfiltered requests qualify. Resolve identifiers from the schema.
         simple = re.fullmatch(r"(?:how many|count) (\w+)(?: are there)?[?]?", q_lower)
         metric = re.fullmatch(r"(average|maximum|minimum|sum of) (\w+) (?:in|of|from) (\w+)[?.]?", q_lower)

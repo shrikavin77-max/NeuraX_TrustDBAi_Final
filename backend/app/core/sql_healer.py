@@ -159,6 +159,8 @@ def propose(sql, c, db, audit, challenge):
             else:
                 raise Abstain("Complex predicate retained for manual review.")
         for f in c.filters:
+            if f.operator == "IN":
+                raise Abstain("Category sets require manual review.")
             t, k = f.column.split(".", 1)
             val = (
                 exp.Literal.string(f.value)

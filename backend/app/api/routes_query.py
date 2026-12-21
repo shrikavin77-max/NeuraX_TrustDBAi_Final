@@ -317,9 +317,14 @@ async def process_question(req: QueryRequest):
         if repair.repair_status == "REPAIRED":
             sanitized_sql = repair.final_sql
             audit, challenge = repair.final_semantic_audit, repair.final_counterfactual
-        elif enabled and (repair.repair_status in {"REPAIR_FAILED","TIMEOUT"} or
-                          audit.verdict=="MISMATCH" or challenge["status"]=="COUNTEREXAMPLE"):
-            reason = repair.repair_reason
+        csv_filter_unverified = (
+            db_id.startswith("csv_") and not req.custom_sql and (contract.filters or contract.ambiguities)
+            and audit.verdict != "ALIGNED"
+        )
+        if csv_filter_unverified or (enabled and (repair.repair_status in {"REPAIR_FAILED","TIMEOUT"} or
+                          audit.verdict=="MISMATCH" or challenge["status"]=="COUNTEREXAMPLE")):
+            reason = ("Please clarify the CSV filter column and value. The requested conditions could not be verified."
+                      if csv_filter_unverified else repair.repair_reason)
             entry = record_audit_log(req.question, db_id, generated_sql, "WITHHELD", 0, 0, provider_used,
                 verification_status="UNVERIFIED", verification_reason=reason, reliability_score=0,
                 semantic_verdict=audit.verdict, counterfactual_status=challenge["status"], repair=repair.model_dump())
@@ -346,6 +351,13 @@ async def process_question(req: QueryRequest):
         if req.simulate_answer:
             # Allows simulating/testing hallucinated answers directly in testing/demo scenarios
             natural_answer = req.simulate_answer
+        elif db_id.startswith("csv_") and row_count and contract.grouping:
+            natural_answer = f"SQL returned **{row_count}** rows grouped by {columns[0]}."
+        elif db_id.startswith("csv_") and row_count and not contract.aggregation and (
+            contract.filters or audit.verdict != "ALIGNED"
+        ):
+            unit = "record" if row_count == 1 else "records"
+            natural_answer = f"SQL returned **{row_count}** {unit}."
         else:
             natural_answer = ResultSummarizer.generate_summary(
                 user_query=req.question,
@@ -370,8 +382,8 @@ async def process_question(req: QueryRequest):
             row_count=row_count,
             generated_answer=natural_answer,
             database_id=db_id,
-            provider=req.provider,
-            api_key=req.api_key,
+            provider="offline" if db_id.startswith("csv_") else req.provider,
+            api_key=None if db_id.startswith("csv_") else req.api_key,
             model_name=req.model_name
         )
 

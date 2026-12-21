@@ -73,7 +73,221 @@ def catalog(schema):
     return {t["name"].lower(): {c["name"]: c for c in t["columns"]} for t in schema["tables"]}
 
 
+def near_word(left, right):
+    """Accept one edit or adjacent transposition in longer words."""
+    left, right = left.casefold(), right.casefold()
+    if left == right:
+        return True
+    if min(len(left), len(right)) < 4 or abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) < len(right):
+        left, right = right, left
+    index = next((i for i, pair in enumerate(zip(left, right)) if pair[0] != pair[1]), len(right))
+    if len(left) != len(right):
+        return left[index + 1:] == right[index:]
+    return (left[index + 1:] == right[index + 1:] or
+            (left[index:index + 2][::-1] == right[index:index + 2] and left[index + 2:] == right[index + 2:]))
+
+
+def category_key(column, value):
+    key = value.strip().casefold()
+    label = column.lower().replace("_", "").replace(" ", "")
+    if label in ("bloodgroup", "bloodtype", "rhgroup"):
+        group = re.fullmatch(r"(ab|a|b|o)\s*(positive|negative|[+-]\s*(?:ve)?)", key)
+        if group:
+            return group[1] + ("+" if group[2].startswith(("+", "p")) else "-")
+    if label in ("gender", "sex"):
+        return {"female": "f", "male": "m"}.get(key, key)
+    return key
+
+
+def category_values(schema, table, column, requested):
+    from app.core.database_manager import db_manager
+    from sqlglot import exp
+
+    field = exp.column(column, quoted=True)
+    source = exp.Table(this=exp.to_identifier(table["name"], quoted=True))
+    query = exp.select(field).distinct().from_(source).where(field.is_(exp.Null()).not_())
+    values = db_manager.execute_query(schema["database_id"], query.sql(dialect="sqlite"))["rows"]
+    if len(values) >= settings.max_query_rows:
+        return None
+    categories = {}
+    for row in values:
+        value = str(row[column])
+        categories.setdefault(category_key(column, value), []).append(value)
+    key = category_key(column, requested)
+    if key in categories:
+        return sorted(categories[key])
+    if column.lower().replace("_", "") in ("bloodgroup", "bloodtype", "gender", "sex"):
+        return []
+    similar = [k for k in categories if near_word(k, key)]
+    return sorted(categories[similar[0]]) if len(similar) == 1 else []
+
+
+def csv_filter_contract(question, schema):
+    """Bind complete equality requests on a single uploaded table, or ask for clarification."""
+    if not schema.get("database_id", "").startswith("csv_") or len(schema["tables"]) != 1:
+        return None
+    table = schema["tables"][0]
+    name = table["name"].lower()
+    text = question.strip().rstrip("?.").strip()
+    columns = {col["name"]: col for col in table["columns"]}
+    contract = IntentContract(question=question, tables=[name], entities=[name])
+
+    def clarify():
+        contract.ambiguities.append("Please specify the CSV column and exact value, for example 'Show rows where Status is Active'.")
+        return contract
+
+    def resolve_label(label):
+        key = re.sub(r"[ _]+", " ", label.strip().casefold())
+        labels = {re.sub(r"[ _]+", " ", col.casefold()): col for col in columns}
+        if key in labels:
+            return labels[key]
+        for synonyms in ({"gender", "sex"}, {"blood group", "blood type", "bloodgroup"},
+                         {"roll no", "roll number"}, {"department", "dept"}):
+            if key in synonyms:
+                choices = synonyms.intersection(labels)
+                return labels[next(iter(choices))] if len(choices) == 1 else None
+        choices = [col for title, col in labels.items() if near_word(title, key)]
+        return choices[0] if len(choices) == 1 else None
+
+    def bind_part(part):
+        part = re.sub(r"^(?:in\s+)?(?:the\s+)?(?:column\s+)?", "", part, flags=re.I)
+        tokens = part.split()
+        for boundary in range(len(tokens)-1, 0, -1):
+            column = resolve_label(" ".join(tokens[:boundary]))
+            if column:
+                rest = " ".join(tokens[boundary:])
+                rest = re.sub(r"^(?:column\s+)?(?:(?:is|equals|=)\s+)?", "", rest, flags=re.I)
+                return column + " " + rest
+        return part
+
+    if re.match(r"^(among|of|within)\s+(them|those|these)\b", text, re.I):
+        return clarify()
+    text = re.sub(r"^(?:please\s+)?(?:show me|give me|only|just)\s+", "show ", text, flags=re.I)
+    text = re.sub(r"\s+are there$", "", text, flags=re.I)
+    ordering = re.search(r"(?:^|\s+)(?:sort(?:ed)?|order(?:ed)?)\s+by\s+(.+?)(?:\s+(asc(?:ending)?|desc(?:ending)?))?$", text, re.I)
+    if ordering:
+        column = resolve_label(ordering[1])
+        if not column:
+            return clarify()
+        contract.sort = name + "." + column
+        contract.direction = "DESC" if (ordering[2] or "").lower().startswith("desc") else "ASC"
+        text = text[:ordering.start()] or "show rows"
+    grouping = re.search(r"(?:^|\s+)(?:group(?:ed)?\s+by|per|by)\s+(.+)$", text, re.I)
+    if grouping:
+        column = resolve_label(grouping[1])
+        if not column:
+            return clarify()
+        contract.grouping = [name + "." + column]
+        contract.aggregation = "COUNT"
+        contract.shape = "groups"
+        text = text[:grouping.start()] or "count rows"
+        if contract.sort and contract.sort not in contract.grouping:
+            return clarify()
+    # A bare field and value can also follow an operation, e.g. "count status open".
+    prefix = re.match(r"^(how many|count|show|display|list|find|get)\s+(.+)$", text, re.I)
+    if prefix and (resolve_label(prefix[2].split()[0]) or bind_part(prefix[2]) != prefix[2]):
+        if not re.search(r"\b(?:who|where|have|has|with|from|having)\b", prefix[2], re.I):
+            text = prefix[1] + " rows where " + prefix[2]
+    if not re.match(r"^(?:how many|count|show|display|list|find|get|average|maximum|minimum|sum of)\b", text, re.I):
+        if re.match(r"^(?:male|female)\b", text, re.I):
+            text = "show " + text
+        elif bind_part(text) != text or resolve_label(text.split(" ")[0]):
+            text = "show rows where " + text
+    explicit = contract.sort or contract.grouping or re.search(r"\b(with|where|whose|having|have|has|who|from|is|equals|only|male|female|filter|in)\b|[=<>]", text, re.I)
+    words = text.split()
+    vocabulary = {"show", "list", "count", "students", "records", "female", "male", "where", "with", "having", "many", "display"}
+    for index, word in enumerate(words[:4]):
+        if word.lower() in {"with", "where", "from", "have", "has", "having", "whose", "in"}:
+            break
+        if word.lower() not in vocabulary:
+            options = [v for v in vocabulary if near_word(word, v)]
+            if len(options) == 1:
+                words[index] = options[0]
+    text = " ".join(words)
+    plain = re.fullmatch(r"(?:show|find|get|display|list|how many|count)\s+(?:(?:the|all)\s+)?\w+(?: are there)?", text, re.I)
+    if plain and not explicit and words[0].lower() not in ("female", "male"):
+        return None
+    if not explicit and not re.search(r"\bblood[ _]*group\b", text, re.I):
+        if len(words) == 1:
+            return None
+    if re.fullmatch(r"(average|maximum|minimum|sum of) \w+ (in|from|of) " + re.escape(name), text, re.I):
+        return None
+    match = re.fullmatch(
+        r"(show|list|find|get|display|how many|count)\s+(?:(?:all|the)\s+)?"
+        r"(?:(female|male)\s+)?([\w]+)(?:\s+(?:who\s+)?(?:have|has|with|where|whose|from|in|having)\s+(.+))?",
+        text, re.I)
+    if not match:
+        return clarify()
+    verb, gender, entity, conditions = match.groups()
+    if entity.lower() not in {name, "students", "student", "records", "rows", "people", "employees", "customers", "products", "items", "orders", "users", "staff", "patients"}:
+        return clarify()
+    if verb.lower() in ("how many", "count"):
+        contract.aggregation = "COUNT"
+        contract.shape = "groups" if contract.grouping else "scalar"
+    parts = re.split(r"\s+and\s+", conditions, flags=re.I) if conditions else []
+    if gender:
+        parts.insert(0, "gender " + gender)
+    if not parts and not (contract.sort or contract.grouping):
+        return clarify()
+    for part in parts:
+        original_part = part
+        part = bind_part(part)
+        part = re.sub(r"^bloodgroup\b", "blood group", part, flags=re.I) if "blood_group" in columns else part
+        matches = []
+        for column in columns:
+            pattern = r"[ _]+".join(map(re.escape, re.split(r"[ _]+", column)))
+            found = re.fullmatch(pattern + r"(?:\s*=\s*|\s+(?:(?:is|equals)\s+)?)(.+)", part, re.I)
+            if found:
+                matches.append((column, found[1]))
+        if not matches:
+            tokens = re.split(r"[ _]+", part)
+            for column in columns:
+                labels = re.split(r"[ _]+", column)
+                size = len(labels)
+                if len(tokens) > size and all(near_word(a, b) for a, b in zip(labels, tokens)):
+                    rest = " ".join(tokens[size:])
+                    matches.append((column, re.sub(r"^(?:is|equals|=)\s+", "", rest, flags=re.I)))
+        if len(matches) != 1:
+            return clarify()
+        column, value = matches[0]
+        comparison = re.fullmatch(r"(above|below|at least|at most|greater than|less than)\s+(-?\d+(?:\.\d+)?)", value, re.I)
+        if comparison and columns[column]["type"].upper() in ("INTEGER", "REAL"):
+            contract.filters.append(Filter(column=name + "." + column, operator=OPS[comparison[1].lower()],
+                                           value=comparison[2], fragment=part))
+            continue
+        if not re.fullmatch(r"[\w +.-]+|'[\w +.-]+'|\"[\w +.-]+\"", value):
+            return clarify()
+        value = value.strip("'\"")
+        operator = "="
+        if columns[column]["type"].upper() == "TEXT":
+            values = category_values(schema, table, column, value)
+            if values is None:
+                return clarify()
+            if len(values) > 1:
+                operator = "IN"
+                value = json.dumps(values)
+            elif values:
+                value = values[0]
+            elif " " in value or category_key(column, value) != value.casefold():
+                return clarify()
+        elif not re.fullmatch(r"-?\d+(?:\.\d+)?", value):
+            return clarify()
+        key = name + "." + column
+        if any(f.column == key for f in contract.filters):
+            return clarify()
+        fragment = gender if gender and original_part == "gender " + gender else original_part
+        contract.filters.append(Filter(column=key, operator=operator, value=value, fragment=fragment))
+        contract.evidence[key] = part
+    contract.complete = True
+    return contract
+
+
 def extract_contract(question, schema, hints=None):
+    csv_contract = csv_filter_contract(question, schema)
+    if csv_contract is not None:
+        return csv_contract
     db = catalog(schema)
     c = IntentContract(question=question)
     q = question.lower().replace("_", " ")

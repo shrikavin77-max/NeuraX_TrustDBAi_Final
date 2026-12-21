@@ -1,5 +1,6 @@
 """Finite differential tests. Fixtures and the Python oracle use only contract and schema."""
 
+import json
 import operator
 import sqlite3
 import math
@@ -116,6 +117,9 @@ def fixtures(c, db, world):
                         and "_" not in base
                     ):
                         val = base[:-1] + " Test" if not delta else "Other"
+                    elif f.operator == "IN":
+                        choices = json.loads(f.value)
+                        val = choices[j % len(choices)] if not delta else "Other" + str(j)
                     elif f.operator in ("=", "!="):
                         val = base if not delta else "Other" + str(j)
                     elif f.operator in OPS:
@@ -141,7 +145,10 @@ def matches(row, c, db):
         t, k = f.column.split(".", 1)
         target = threshold(f.value, affinity(db[t][k]))
         value = row[f.column]
-        if f.operator == "LIKE":
+        if f.operator == "IN":
+            if value not in json.loads(f.value):
+                return False
+        elif f.operator == "LIKE":
             if not value.startswith(target[:-1]):
                 return False
         elif not OPS[f.operator](value, target):

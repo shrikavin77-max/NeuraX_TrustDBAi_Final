@@ -1821,7 +1821,9 @@ function App() {
     setUploadStatus("Importing dataset...");
     try {
       const r = await fetch(`${API_BASE}/api/databases/upload-csv`, { method: "POST", body: fd });
-      const d = await r.json(); if (!r.ok) throw new Error(d.detail);
+      const d = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(typeof d?.detail === "string" ? d.detail : "CSV upload failed (HTTP " + r.status + ").");
+      if (!d?.database_id) throw new Error("The server did not confirm the CSV import.");
       setUploadStatus(`Imported '${d.table_name}' (${d.row_count} rows)`);
       await fetchDatabases(); switchChat(d.database_id); setIsSettingsOpen(false);showToast("Loaded: "+file.name);
     } catch (err) { setUploadStatus(`${err.message}`); showToast(`Error: ${err.message}`); }

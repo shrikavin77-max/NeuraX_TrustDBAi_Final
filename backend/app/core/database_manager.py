@@ -8,6 +8,7 @@ import re
 import time
 import sqlite3
 import csv
+from contextlib import closing
 import uuid
 from app.config import settings
 from app.core.query_validator import QueryValidator, QueryValidationError
@@ -15,6 +16,10 @@ from typing import Dict, Any, List, Optional
 from pathlib import Path
 from sqlalchemy import create_engine, text, inspect, event
 from app.config import PUBLIC_DEMO, SAMPLE_DATA_DIR, UPLOAD_DIR
+
+class CSVFormatError(ValueError):
+    """A safe, user-facing explanation of invalid CSV data."""
+
 
 class DatabaseManager:
     def __init__(self):
@@ -164,22 +169,37 @@ class DatabaseManager:
         db_id = f"csv_{uuid.uuid4().int}_{clean_table_name.lower()[:64]}"
         sqlite_file = UPLOAD_DIR / f"{db_id}.db"
         
-        with open(csv_file_path, mode='r', encoding='utf-8-sig') as f:
-            reader = csv.reader(f)
+        with open(csv_file_path, mode='r', encoding='utf-8-sig', newline='') as f:
+            reader = csv.reader(f, strict=True)
             headers = next(reader, None)
-            if not headers:
-                raise ValueError("CSV file is empty.")
+            if not headers or not any(header.strip() for header in headers):
+                raise CSVFormatError("CSV must start with a non-empty header row.")
+            if len(headers) > 2000:
+                raise CSVFormatError("CSV cannot contain more than 2000 columns.")
+            if any("\0" in header for header in headers):
+                raise CSVFormatError("CSV contains invalid null characters.")
             
             clean_headers = []
             seen_cols = set()
             for i, h in enumerate(headers):
                 c = "".join([ch if ch.isalnum() else "_" for ch in h]).strip("_").lower() or f"col_{i+1}"
-                if c in seen_cols:
-                    c = f"{c}_{i+1}"
+                base = c
+                suffix = i + 1
+                while c in seen_cols:
+                    c = f"{base}_{suffix}"
+                    suffix += 1
                 seen_cols.add(c)
                 clean_headers.append(c)
             
-            rows = [row for row in reader if row]
+            rows = []
+            for row in reader:
+                if not row:
+                    continue
+                if len(row) != len(headers):
+                    raise CSVFormatError(f"CSV record ending on line {reader.line_num} has {len(row)} fields. Expected {len(headers)}.")
+                if any("\0" in cell for cell in row):
+                    raise CSVFormatError("CSV contains invalid null characters.")
+                rows.append(row)
             
             # Infer column types by inspecting rows
             col_types = []
@@ -205,42 +225,44 @@ class DatabaseManager:
                 else:
                     col_types.append("TEXT")
 
-            conn = sqlite3.connect(sqlite_file)
-            cursor = conn.cursor()
-            cols_def = ", ".join([f'"{col}" {t}' for col, t in zip(clean_headers, col_types)])
-            cursor.execute(f'CREATE TABLE "{clean_table_name}" ({cols_def});')
-            
-            # Convert values to int/float where applicable
-            formatted_rows = []
-            for r in rows:
-                row_vals = []
-                for col_idx in range(len(clean_headers)):
-                    if col_idx < len(r):
-                        v_str = r[col_idx].strip()
-                        if v_str == "":
-                            row_vals.append(None)
-                        elif col_types[col_idx] == "INTEGER":
-                            try:
-                                row_vals.append(int(v_str))
-                            except ValueError:
-                                row_vals.append(v_str)
-                        elif col_types[col_idx] == "REAL":
-                            try:
-                                row_vals.append(float(v_str))
-                            except ValueError:
-                                row_vals.append(v_str)
-                        else:
-                            row_vals.append(v_str)
-                    else:
-                        row_vals.append(None)
-                formatted_rows.append(row_vals)
+            try:
+                with closing(sqlite3.connect(sqlite_file)) as conn, conn:
+                    cursor = conn.cursor()
+                    cols_def = ", ".join([f'"{col}" {t}' for col, t in zip(clean_headers, col_types)])
+                    cursor.execute(f'CREATE TABLE "{clean_table_name}" ({cols_def});')
 
-            placeholders = ", ".join(["?"] * len(clean_headers))
-            if formatted_rows:
-                cursor.executemany(f'INSERT INTO "{clean_table_name}" VALUES ({placeholders})', formatted_rows)
-            
-            conn.commit()
-            conn.close()
+                    # Convert values to int/float where applicable
+                    formatted_rows = []
+                    for r in rows:
+                        row_vals = []
+                        for col_idx in range(len(clean_headers)):
+                            if col_idx < len(r):
+                                v_str = r[col_idx].strip()
+                                if v_str == "":
+                                    row_vals.append(None)
+                                elif col_types[col_idx] == "INTEGER":
+                                    try:
+                                        row_vals.append(int(v_str))
+                                    except ValueError:
+                                        row_vals.append(v_str)
+                                elif col_types[col_idx] == "REAL":
+                                    try:
+                                        row_vals.append(float(v_str))
+                                    except ValueError:
+                                        row_vals.append(v_str)
+                                else:
+                                    row_vals.append(v_str)
+                            else:
+                                row_vals.append(None)
+                        formatted_rows.append(row_vals)
+
+                    placeholders = ", ".join(["?"] * len(clean_headers))
+                    if formatted_rows:
+                        cursor.executemany(f'INSERT INTO "{clean_table_name}" VALUES ({placeholders})', formatted_rows)
+
+            except Exception:
+                sqlite_file.unlink(missing_ok=True)
+                raise
 
         self.register_custom_sqlite(
             db_id=db_id,
@@ -354,7 +376,7 @@ class DatabaseManager:
             lines.append(f"Table `{table['name']}` ({table['row_count']} rows):")
             lines.append("  Columns: " + ", ".join(cols_str))
             
-            if table["sample_rows"]:
+            if not db_id.startswith("csv_") and table["sample_rows"]:
                 lines.append(f"  Sample row: {table['sample_rows'][0]}")
             lines.append("")
 
