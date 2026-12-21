@@ -1771,6 +1771,35 @@ pre {
 .arena .hero .actions {
   margin-bottom: 0;
 }
+.arena .matrix,
+.arena .arena-help {
+  position: relative;
+}
+.arena-term button {
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.arena-term small {
+  display: none;
+  position: absolute;
+  inset: auto 0 100%;
+  z-index: 3;
+  padding: 10px 12px;
+  border: 1px solid var(--champagne-border);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+.arena-term button:not([data-dismissed]):is(:hover, :focus) + small {
+  display: block;
+}
 .matrix {
   display: grid;
   grid-template-columns: 1fr 1fr;
